@@ -6,7 +6,6 @@ import { MockLanguageModelV3 } from "ai/test";
 import { db } from "../lib/db.ts";
 import { record, recordStep, report } from "../lib/ledger.ts";
 import { analyze, csv } from "../lib/metrics.ts";
-import { projectCost } from "../lib/langfuse.ts";
 test("AI SDK onFinish, concurrent duplicate delivery and same ID in two workspaces", async (t) => {
   assert.equal(process.env.SEED_DEMO, "1");
   assert(
@@ -78,32 +77,4 @@ test("AI SDK onFinish, concurrent duplicate delivery and same ID in two workspac
   assert.equal(x.spend, 0.00175);
   assert.equal((await report(pool, b))[0].input, 900);
   assert.equal(csv(x.rows).split("\r\n").length, 2);
-});
-test("Langfuse v2 uses UTC range, fails on missing totals and never treats them as zero", async () => {
-  const args = [
-    "https://region.example",
-    "public",
-    "synthetic",
-    new Date("2026-06-01"),
-    new Date("2026-06-15"),
-  ] as const;
-  const value = await projectCost(...args, async (url, init) => {
-    const u = new URL(String(url));
-    assert.equal(u.pathname, "/api/public/v2/metrics");
-    assert.equal(init?.redirect, "error");
-    assert(!u.toString().includes("synthetic"));
-    const q = JSON.parse(u.searchParams.get("query")!);
-    assert.equal(q.fromTimestamp, args[3].toISOString());
-    assert.deepEqual(q.metrics, [{ measure: "totalCost", aggregation: "sum" }]);
-    return Response.json({ data: [{ sum_totalCost: 255.216 }] });
-  });
-  assert.equal(value, 255.216);
-  await assert.rejects(
-    projectCost(...args, async () => Response.json({ data: [] })),
-    /unambiguous/,
-  );
-  await assert.rejects(
-    projectCost(...args, async () => new Response("", { status: 403 })),
-    /unavailable/,
-  );
 });

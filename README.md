@@ -70,7 +70,19 @@ Use a non-secret label, never a key value. No prompt or completion is stored. Th
 
 Replace the sample prices in [ledger.ts](lib/ledger.ts) before interpreting figures. They are USD per million input and output tokens. The current rate table reprices historical events. The estimate excludes cache discounts, tiers, special token classes, taxes and credits. Store effective-dated rates before using this pattern for invoices. The report fails above 5,000 rows per workspace. Aggregate on the server before scaling.
 
-For an independent comparison with a **dedicated** [Langfuse Metrics v2](https://langfuse.com/docs/metrics/features/metrics-api) project, set `DATABASE_URL`, `LANGFUSE_BASE_URL` (HTTPS origin), `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` privately. Run `node --experimental-strip-types scripts/reconcile.ts studio 2026-06-01 2026-06-15`. This compares the UTC interval to a project total and exits nonzero on disagreement. Make sure the project covers exactly that workspace and period. Allow for ingestion delay. The automated test uses a response fixture, not a live Langfuse account.
+## Reconcile a workspace with Langfuse
+
+Two workspaces can share the same request ID. Comparing one workspace to a total across both projects can make a correct ledger look wrong. Use one **dedicated Langfuse project per workspace** with matching prices, currency and request coverage.
+
+**Try it without a cloud account.** In your copy of the repository, open **Actions → Reconcile usage with Langfuse → Run workflow**. The [integration test](test/langfuse-live.mjs) sends synthetic OpenTelemetry traces to a disposable self-hosted Langfuse v4 project. It compares a $0.15 UTC day to PostgreSQL, excludes a $0.40 observation exactly at midnight the next day, then adds one unmatched input token. The test requires the second comparison to fail by $0.000001. The runner uses Docker and your Actions allowance. The stack is removed after the test.
+
+**Check your own ledger.** Set `DATABASE_URL`, `LANGFUSE_BASE_URL` (HTTPS origin), `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` in a private server environment. Use [Metrics v2](https://langfuse.com/docs/metrics/features/metrics-api) on Langfuse Cloud or self-hosted v4+. For June 1 through June 14 inclusive, run
+
+```sh
+node --experimental-strip-types scripts/reconcile.ts studio 2026-06-01 2026-06-15
+```
+
+The end day is exclusive. A match exits 0. A difference prints the local estimate, project cost and signed difference in USD to six-decimal precision and exits 1. An empty observation window, missing total or service error stops the comparison. Let ingestion finish before investigating a mismatch. Matching totals alone cannot prove that every request was recorded or that your provider invoice is correct.
 
 ## Use your own login
 

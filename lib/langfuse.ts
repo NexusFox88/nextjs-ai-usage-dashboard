@@ -24,7 +24,10 @@ export async function projectCost(
     JSON.stringify({
       view: "observations",
       dimensions: [],
-      metrics: [{ measure: "totalCost", aggregation: "sum" }],
+      metrics: [
+        { measure: "totalCost", aggregation: "sum" },
+        { measure: "count", aggregation: "count" },
+      ],
       filters: [],
       fromTimestamp: from.toISOString(),
       toTimestamp: to.toISOString(),
@@ -44,6 +47,8 @@ export async function projectCost(
   if (
     !Array.isArray(data) ||
     data.length !== 1 ||
+    !Number.isSafeInteger(data[0]?.count_count) ||
+    data[0].count_count <= 0 ||
     !Number.isFinite(data[0]?.sum_totalCost) ||
     data[0].sum_totalCost < 0
   )
