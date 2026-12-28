@@ -48,6 +48,7 @@ export BI_ISSUER="$(sed -n 's/^BI_ISSUER=//p' "$dir/host.env")"
 server=$!
 if [[ "${1:-}" = "--verify" ]]; then
  curl -fsS --retry 15 --retry-delay 1 --retry-connrefused "$APP_ORIGIN/" >/dev/null
+ (unset ADMIN_TOKEN CONNECTION_KEY TOKEN_SECRET DB_PASSWORD DEMO_PASSWORD reader; node --experimental-strip-types test/clerk.integration.ts)
  npm run browser
 else
  wait "$server"

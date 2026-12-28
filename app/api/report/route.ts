@@ -1,3 +1,4 @@
+import { clerkViewer } from "../../../lib/clerk-viewer";
 import { embed, revoke } from "../../../lib/embed";
 import { auth, clerkClient } from "@clerk/nextjs/server";
 import { db, login } from "../../../lib/db";
@@ -23,27 +24,47 @@ async function handle(request: Request, withViewer: boolean) {
   let loginId: string;
   try {
     const selected = new URL(request.url).searchParams.get("workspace");
+    let clerkGrant:
+      | ((tenant: string) => Promise<string | null | undefined>)
+      | undefined;
     let options: { id: string; title: string; budget: number }[];
     if (process.env.AUTH_PROVIDER === "clerk") {
       const { userId, orgId, sessionId } = await auth();
       if (!userId || !orgId || !sessionId) return reply({}, 401);
       loginId = "clerk:" + sessionId;
-      const orgs = await (
-        await clerkClient()
-      ).organizations.getOrganizationMembershipList({
-        organizationId: orgId,
-        userId: [userId],
-        limit: 1,
-      });
-      if (
-        !orgs.data.some(
+      const client = await clerkClient();
+      const findMember = async () => {
+        const list = await client.organizations.getOrganizationMembershipList({
+          organizationId: orgId,
+          userId: [userId],
+          limit: 1,
+        });
+        return list.data.find(
           (m) =>
             m.organization.id === orgId && m.publicUserData?.userId === userId,
-        )
-      ) {
+        );
+      };
+      const check = async () => {
+        const [member, session] = await Promise.all([
+          findMember(),
+          client.sessions.getSession(sessionId),
+        ]);
+        return session.userId === userId && session.status === "active"
+          ? member
+          : undefined;
+      };
+      const member = await check();
+      if (!member) {
         if (withViewer) await revoke(loginId);
         return reply({}, 403);
       }
+      clerkGrant = (tenant) =>
+        clerkViewer(
+          loginId,
+          tenant,
+          member.id,
+          async () => (await check())?.id === member.id,
+        );
       options = (
         await db().query(
           "select id,title,budget from workspace where clerk_org=$1",
@@ -68,7 +89,10 @@ async function handle(request: Request, withViewer: boolean) {
       return reply({}, 403);
     }
     const events = await report(db(), current.id);
-    const url = withViewer ? await embed(loginId, current.id) : undefined;
+    const url = withViewer
+      ? await (clerkGrant ? clerkGrant(current.id) : embed(loginId, current.id))
+      : undefined;
+    if (url === null) return reply({}, 403);
     if (url && process.env.AUTH_PROVIDER !== "clerk") {
       const session = await login().api.getSession({
         headers: request.headers,

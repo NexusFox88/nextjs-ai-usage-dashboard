@@ -20,3 +20,12 @@ CREATE TABLE IF NOT EXISTS usage_event (
   PRIMARY KEY(tenant,request_id)
 );
 CREATE INDEX IF NOT EXISTS usage_by_day ON usage_event(tenant,day DESC);
+
+-- Only needed by Clerk-backed embeds. A membership can have several active logins.
+CREATE TABLE IF NOT EXISTS clerk_viewer (
+  access_key text PRIMARY KEY,
+  membership_id text NOT NULL,
+  valid_until timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS clerk_viewer_member ON clerk_viewer(membership_id);
+CREATE INDEX IF NOT EXISTS clerk_viewer_expiry ON clerk_viewer(valid_until);
