@@ -6,6 +6,7 @@ import { Webhook } from "standardwebhooks";
 import { POST } from "../app/api/webhooks/clerk/route.ts";
 import { clerkViewer } from "../lib/clerk-viewer.ts";
 import { db } from "../lib/db.ts";
+import { outputByModel } from "../lib/embed.ts";
 
 const bi = process.env.BI_URL!;
 assert.equal(process.env.SEED_DEMO, "1");
@@ -28,14 +29,14 @@ function event(type: string, id: string, age = 0, corrupt = false) {
   });
 }
 async function issue(login: string, member: string, workspace = "studio") {
-  const url = await clerkViewer(
+  const grant = await clerkViewer(
     "clerk:" + login,
     workspace,
     member,
     async () => true,
   );
-  assert(url);
-  const token = new URLSearchParams(new URL(url).hash.slice(1)).get("token");
+  assert(grant);
+  const { token } = grant;
   assert(token);
   return async () =>
     (
@@ -54,6 +55,18 @@ try {
   assert.equal((await POST(removed())).status, 503);
   await assert.rejects(issue("s1", "mem_north"), /Configure Clerk/);
   process.env.CLERK_WEBHOOK_SIGNING_SECRET = secret;
+  const chart = await clerkViewer(
+    "clerk:chart",
+    "studio",
+    "mem_north",
+    async () => true,
+  );
+  assert(chart);
+  const data = await outputByModel(chart.token);
+  assert.equal(
+    data.rows.reduce((n, row) => n + Number(row.tokens), 0),
+    11169000,
+  );
   const a = await issue("s1", "mem_north");
   const b = await issue("s2", "mem_north");
   const other = await issue("s3", "mem_paper", "paper");
@@ -82,6 +95,7 @@ try {
   const signed = removed();
   assert.equal((await POST(signed.clone())).status, 204);
   assert.equal((await POST(signed)).status, 204);
+  await assert.rejects(outputByModel(chart.token), { status: 403 });
   assert.equal(await a(), 403);
   assert.equal(await b(), 403);
   assert.equal(await other(), 200);

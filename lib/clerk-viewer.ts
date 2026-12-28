@@ -35,7 +35,7 @@ export async function clerkViewer(
 
   // Lock the login row before changing its viewer policy. A webhook must
   // finish revoking the old grant before the new one replaces it.
-  const url = await transaction(async (client) => {
+  const session = await transaction(async (client) => {
     await client.query(
       `insert into clerk_viewer(access_key,membership_id,grant_id,valid_until)
        values ($1,$2,$3,now())
@@ -62,7 +62,7 @@ export async function clerkViewer(
       "select 1 from clerk_viewer where access_key=$1 and grant_id=$2 and valid_until>now()",
       [key, grant],
     );
-    return current.rowCount ? url : null;
+    return current.rowCount ? session : null;
   } finally {
     if (!allowed) await withdraw({ key, grant });
   }

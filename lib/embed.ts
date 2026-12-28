@@ -1,3 +1,4 @@
+import { createViewerClient } from "@flash_board/client/viewer";
 import { createClient } from "@flash_board/client";
 import { createHash } from "node:crypto";
 export const viewerLifetime = 120;
@@ -12,7 +13,12 @@ function context() {
     token: BI_ISSUER,
     timeoutMs: 5000,
   });
-  return { client, board: BI_BOARD, origin: new URL(BI_URL).origin };
+  return {
+    client,
+    baseUrl: BI_URL,
+    board: BI_BOARD,
+    origin: new URL(BI_URL).origin,
+  };
 }
 export async function revokeKey(accessKey: string) {
   const c = context();
@@ -36,5 +42,31 @@ export async function embed(login: string, tenant: string) {
   });
   if (new URL(grant.url).origin !== c.origin)
     throw Error("Unexpected embed origin");
-  return grant.url;
+  return grant;
+}
+
+// The React view returns only the saved chart's result. Never query as the issuer.
+export async function outputByModel(token: string) {
+  const c = context();
+  if (!c) throw Error("Missing embed configuration");
+  const viewer = createViewerClient({
+    baseUrl: c.baseUrl,
+    token,
+    timeoutMs: 5000,
+    fetch: (url, options) =>
+      fetch(url, {
+        ...options,
+        cache: "no-store",
+        headers: { ...options?.headers, Origin: c.origin },
+      }),
+  });
+  const result = await viewer.queryChart(c.board, "outputs");
+  if (result.truncated) throw Error("Incomplete output totals");
+  const rows = result.rows.map(({ model, tokens }) => ({ model, tokens }));
+  return {
+    columns: ["model", "tokens"],
+    rows,
+    rowCount: rows.length,
+    truncated: false,
+  };
 }

@@ -1,5 +1,5 @@
 import { clerkViewer } from "../../../lib/clerk-viewer";
-import { embed, revoke } from "../../../lib/embed";
+import { embed, outputByModel, revoke } from "../../../lib/embed";
 import { auth, clerkClient } from "@clerk/nextjs/server";
 import { db, login } from "../../../lib/db";
 import { report } from "../../../lib/ledger";
@@ -23,9 +23,11 @@ export function POST(request: Request) {
 async function handle(request: Request, withViewer: boolean) {
   let loginId: string;
   try {
-    const selected = new URL(request.url).searchParams.get("workspace");
+    const params = new URL(request.url).searchParams;
+    const selected = params.get("workspace");
+    const chartOnly = withViewer && params.get("view") === "chart";
     let clerkGrant:
-      | ((tenant: string) => Promise<string | null | undefined>)
+      | ((tenant: string) => ReturnType<typeof clerkViewer>)
       | undefined;
     let options: { id: string; title: string; budget: number }[];
     if (process.env.AUTH_PROVIDER === "clerk") {
@@ -89,11 +91,13 @@ async function handle(request: Request, withViewer: boolean) {
       return reply({}, 403);
     }
     const events = await report(db(), current.id);
-    const url = withViewer
+    const grant = withViewer
       ? await (clerkGrant ? clerkGrant(current.id) : embed(loginId, current.id))
       : undefined;
-    if (url === null) return reply({}, 403);
-    if (url && process.env.AUTH_PROVIDER !== "clerk") {
+    if (grant === null) return reply({}, 403);
+    const chart =
+      chartOnly && grant ? await outputByModel(grant.token) : undefined;
+    if (grant && process.env.AUTH_PROVIDER !== "clerk") {
       const session = await login().api.getSession({
         headers: request.headers,
       });
@@ -111,7 +115,13 @@ async function handle(request: Request, withViewer: boolean) {
         return reply({}, 403);
       }
     }
-    return reply({ options, current, events, url });
+    return reply({
+      options,
+      current,
+      events,
+      chart,
+      url: chartOnly ? undefined : grant?.url,
+    });
   } catch {
     return reply({ error: "Report unavailable" }, 503);
   }

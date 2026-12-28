@@ -54,7 +54,10 @@ try {
     const first = nextRead();
     let reportPosts = 0;
     page.on("request", (req) => {
-      if (req.method() === "POST" && req.url() === origin + "/api/report")
+      if (
+        req.method() === "POST" &&
+        req.url().split("?")[0] === origin + "/api/report"
+      )
         reportPosts++;
     });
     await page.goto("/");
@@ -123,6 +126,120 @@ try {
         .getByText("23868000", { exact: true })
         .waitFor();
     await checkViewer(first, 403);
+    let active = second;
+    if (bi) {
+      const single = page.getByRole("region", {
+        name: "Output tokens by model",
+      });
+      const readChart = async (
+        click: () => Promise<unknown>,
+        total: number,
+      ) => {
+        const response = page.waitForResponse(
+          (r) =>
+            r.url().startsWith(origin + "/api/report?") &&
+            new URL(r.url()).searchParams.get("view") === "chart",
+        );
+        await click();
+        const res = await response;
+        assert.equal(res.status(), 200);
+        const data = await res.json();
+        assert.deepEqual(Object.keys(data).sort(), [
+          "chart",
+          "current",
+          "events",
+          "options",
+        ]);
+        assert.deepEqual(Object.keys(data.chart).sort(), [
+          "columns",
+          "rowCount",
+          "rows",
+          "truncated",
+        ]);
+        assert.equal(data.chart.truncated, false);
+        for (const row of data.chart.rows)
+          assert.deepEqual(Object.keys(row).sort(), ["model", "tokens"]);
+        assert.deepEqual(data.chart.columns, ["model", "tokens"]);
+        const sums = new Map<string, number>();
+        for (const row of data.events)
+          sums.set(row.model, (sums.get(row.model) ?? 0) + row.output);
+        assert.equal(
+          [...sums.values()].reduce((a, b) => a + b, 0),
+          total,
+        );
+        await single.locator("svg.fb-plot").waitFor();
+        assert.equal(await page.locator("iframe").count(), 0);
+        if (
+          process.env.CAPTURE_DIR &&
+          total === 5584500 &&
+          (await spend.textContent()) === "$127.61"
+        )
+          await page.screenshot({
+            path: process.env.CAPTURE_DIR + "/chart-" + width + ".png",
+            fullPage: true,
+          });
+        const before = reportPosts;
+        await single.getByRole("button", { name: "Show table" }).press("Enter");
+        const values = await single
+          .locator("tbody tr")
+          .evaluateAll((rows) =>
+            rows.map((row) =>
+              Array.from(
+                row.querySelectorAll("td"),
+                (cell) => cell.textContent,
+              ),
+            ),
+          );
+        assert.equal(values.length, sums.size);
+        for (const [model, count] of values)
+          assert.equal(Number(count.replaceAll(",", "")), sums.get(model));
+        await single.getByRole("button", { name: "Show chart" }).press("Space");
+        assert.equal(reportPosts, before);
+        assert(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        );
+      };
+      await readChart(
+        () => page.getByRole("button", { name: "Show single chart" }).click(),
+        5584500,
+      );
+      await readChart(
+        () => page.getByLabel("Workspace").selectOption("studio"),
+        11169000,
+      );
+      await checkViewer(second, 403);
+      assert.equal(await spend.textContent(), "$255.22");
+      await readChart(
+        () => page.getByLabel("Workspace").selectOption("paper"),
+        5584500,
+      );
+      const before = reportPosts;
+      await single.getByRole("button", { name: /Atlas/ }).press("Enter");
+      assert.equal(await spend.textContent(), "$66.91");
+      assert.equal(reportPosts, before);
+      active = nextRead();
+      await page.getByRole("button", { name: "Show dashboard" }).click();
+      await page
+        .frameLocator("iframe")
+        .getByText("23868000", { exact: true })
+        .waitFor();
+      await checkViewer(active, 200);
+      assert.equal(await spend.textContent(), "$66.91");
+      await readChart(
+        () => page.getByRole("button", { name: "Show single chart" }).click(),
+        5584500,
+      );
+      assert.equal(await spend.textContent(), "$66.91");
+      await single.getByRole("button", { name: /Atlas/ }).click();
+      assert.equal(await spend.textContent(), "$127.61");
+      await checkViewer(active, 200);
+      console.log(
+        width,
+        "React chart and iframe, model sums, keyboard, scoped response and old grant passed",
+      );
+    }
     const cookie = (await page.context().cookies())
       .map((c) => c.name + "=" + c.value)
       .join("; ");
@@ -143,12 +260,32 @@ try {
       await page.getByText("Refresh").click();
       await page.getByText("Access removed", { exact: false }).waitFor();
       assert.equal(await spend.count(), 0);
-      await checkViewer(second, 403);
+      assert.equal(await page.locator(".fb-chart").count(), 0);
+      if (bi) {
+        const denied = await page.request.post(
+          "/api/report?workspace=paper&view=chart",
+          { headers: { origin } },
+        );
+        assert.equal(denied.status(), 403);
+        assert.deepEqual(await denied.json(), {});
+      }
+      await checkViewer(active, 403);
     } finally {
       await pool.query(
         "insert into membership(subject,tenant) values($1,'paper') on conflict do nothing",
         [subject],
       );
+    }
+    if (bi) {
+      const direct = page.waitForResponse(
+        (res) => res.url() === origin + "/api/report?view=chart",
+      );
+      await page.goto("/?view=chart");
+      const payload = await (await direct).json();
+      assert(!("url" in payload) && !("token" in payload));
+      assert.equal(payload.current.id, "studio");
+      await page.locator("svg.fb-plot").waitFor();
+      assert.equal(await page.locator("iframe").count(), 0);
     }
     await page.getByText("Sign out").click();
     await page.getByLabel("Email").waitFor();

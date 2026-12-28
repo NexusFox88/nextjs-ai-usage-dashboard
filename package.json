@@ -26,7 +26,8 @@
     "better-auth": "1.7.32",
     "@clerk/backend": "3.41.0",
     "@clerk/nextjs": "7.15.3",
-    "@flash_board/client": "0.8.1"
+    "@flash_board/client": "0.8.1",
+    "@flash_board/react": "0.8.1"
   },
   "devDependencies": {
     "@clerk/testing": "2.3.22",

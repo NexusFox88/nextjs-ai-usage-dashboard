@@ -1,6 +1,6 @@
 # AI usage dashboard for React
 
-Which model caused Tuesday’s spike? Which customer owns the requests? Open a Next.js dashboard, filter by model and API key label, then export the exact rows behind the estimate. Switch workspaces and the server checks membership again.
+Which model caused Tuesday’s spike? Which customer owns the requests? Embed a React chart or a full iframe dashboard in Next.js. Pick a model and API key label, then export the requests behind the estimate. Switch workspaces and the server checks membership again.
 
 [Watch the 12-second walkthrough](https://github.com/NexusFox88/nextjs-ai-usage-dashboard/raw/refs/heads/main/media/usage.mp4) · [Try a standalone chart](https://nexusfox88.github.io/FlashBoard/templates/ai-usage/) · [Compare tenant isolation patterns](https://nexusfox88.github.io/FlashBoard/learn/tenant-safe-react-dashboard/)
 
@@ -12,7 +12,7 @@ Use a fresh copy of this template to see the dashboard and test a customer switc
 
 1. [Create your own copy](https://github.com/NexusFox88/nextjs-ai-usage-dashboard/generate). Review the [workflow](.github/workflows/usage.yml) and use a repository where you can run GitHub Actions. Your account’s runner allowance applies.
 2. In **your copy**, open **Actions → Verify AI usage dashboard → Run workflow**. Choose the default branch. A manual run creates the screenshots. Automatic push checks skip them.
-3. On the run summary, compare the two workspace totals and the denied requests. Download **sample-dashboard** under **Artifacts** within three days for desktop and phone screenshots. Both views use fictional requests and sample rates.
+3. On the run summary, compare the two workspace totals and the denied requests. Download **sample-dashboard** under **Artifacts** within three days for desktop and phone screenshots of the iframe and React chart. Both views use fictional requests and sample rates.
 
 The checks run in your repository. No report is sent back to FlashBoard. For a clickable dashboard, [try the browser example](https://nexusfox88.github.io/FlashBoard/templates/ai-usage/#workshop) or start the full application below. Keep screenshot capture restricted to synthetic workspaces.
 
@@ -32,6 +32,21 @@ Choose a disposable password at the prompt. Sign in at <http://127.0.0.1:3200> a
 1. Studio North has 126 requests, 58,905,000 tokens and $255.216 of estimated spend. June 11 exceeds twice the average of the preceding three recorded days.
 2. Select **Atlas** and **chat**. Export 14 requests. The workspace budget and the embedded token chart stay scoped to all workspace traffic.
 3. Switch to **Paper Supply**. The filters reset. The estimate becomes $127.608. Both workspaces deliberately reuse request IDs.
+
+## Embed one React chart without an iframe
+
+In **Paper Supply**, choose **Show single chart**. The three bars total 5,584,500 output tokens. Select **Atlas** with a click or Enter. Estimated spend drops from $127.61 to $66.91, and the requests list follows the selection. The bars still cover all requests in the workspace. Select Atlas again to clear the model, or use **Show table** to check each count without another query.
+
+Open [the single chart view](http://127.0.0.1:3200/?view=chart) directly while the demo is running. Switch to **Studio North** and check for 11,169,000 output tokens. **Show dashboard** restores the iframe. Switching presentation preserves the model and key filters. Switching workspaces clears them.
+
+| What you want to ship | What crosses the browser boundary |
+| --- | --- |
+| One chart next to your own controls | The [report route](app/api/report/route.ts) uses the current workspace’s viewer grant to [query the saved outputs chart](lib/embed.ts). The chart payload contains model names and token counts. The viewer token and iframe URL stay on the server. |
+| The complete token dashboard | The same route returns a short-lived iframe URL. The iframe loads its own charts. |
+
+Both modes also load the workspace’s request ledger for the cost cards and CSV. If your page only needs the chart, omit the ledger and workspace list from the response. Keep the membership checks and row policy. The URL selects a layout and grants no access.
+
+The [React component](app/console.tsx) uses `ResultChart` from `@flash_board/react/chart`. Its `onSelect` updates the host’s model filter. The model changes the cost breakdown and CSV locally. To change the underlying query, edit the **outputs** chart in [provision.ts](scripts/provision.ts) and restart the disposable demo.
 
 ## Verify a change
 
@@ -90,7 +105,7 @@ The demo is for local use. For a separate deployment, start with a dedicated emp
 
 - **Better Auth** uses `BETTER_AUTH_URL` and a random `BETTER_AUTH_SECRET` of at least 32 characters. Provision users in your host. Public registration is disabled. Map the authenticated user ID to a workspace in `membership`. The report route reloads memberships on every request.
 - **Clerk Organizations** uses `AUTH_PROVIDER=clerk`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and server-only `CLERK_SECRET_KEY`. Set these before building and at runtime. Enable organizations and map each organization ID to one `workspace.clerk_org`. [The route](app/api/report/route.ts) checks live membership for the active organization. Check switching, removal and revocation with your own Clerk test instance before deployment. The default browser check covers Better Auth. [Test two Clerk organizations locally](#test-a-clerk-organization-switch) with a development instance. To embed with Clerk, configure the webhook below before serving traffic.
-- **FlashBoard** is optional for the React cost view. With all three BI variables absent the report omits the iframe. For embedding, grant a dedicated reader SELECT on `usage_event`, set `BI_URL`, `USAGE_READER_URL` and a bootstrap `ADMIN_TOKEN` only for `node --experimental-strip-types scripts/provision.ts /absolute/private/host.env`. Configure the host origin on your service. Load only the resulting BI variables in the application and rotate the scoped issuer before expiry. Build and run with `npm run build` and `npm start`.
+- **FlashBoard** is optional for the React cost view. With all three BI variables absent the report omits both token views. For embedding, grant a dedicated reader SELECT on `usage_event`, set `BI_URL`, `USAGE_READER_URL` and a bootstrap `ADMIN_TOKEN` only for `node --experimental-strip-types scripts/provision.ts /absolute/private/host.env`. Configure the host origin on your service. Load only the resulting BI variables in the application and rotate the scoped issuer before expiry. Build and run with `npm run build` and `npm start`.
 
 ## Remove access from an open Clerk dashboard
 

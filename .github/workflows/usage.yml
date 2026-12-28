@@ -28,6 +28,8 @@ jobs:
           if [ -n "$CAPTURE_DIR" ]; then
             test -s "$CAPTURE_DIR/usage-1440.png"
             test -s "$CAPTURE_DIR/usage-390.png"
+            test -s "$CAPTURE_DIR/chart-1440.png"
+            test -s "$CAPTURE_DIR/chart-390.png"
           fi
           cat >> "$GITHUB_STEP_SUMMARY" <<'SUMMARY'
           ## What the demo verified
@@ -37,12 +39,14 @@ jobs:
           | Open Studio North | $255.22 estimated spend and 47,736,000 input tokens |
           | Filter to Atlas and chat | 14 requests in the CSV |
           | Switch to Paper Supply | $127.61 estimated spend and 23,868,000 input tokens |
+          | Open the React chart in Paper Supply | 5,584,500 output tokens across three models |
+          | Select Atlas in the chart | $66.91 estimated spend, preserved across layouts |
           | Replay a revoked chart read | 403 |
           | Replay the signed-out login | 401 |
 
           Chromium runs at 1440 and 390 pixels. These checks use an isolated database, a local Better Auth login, a test model and signed Clerk fixtures. They do not verify a live provider account.
           SUMMARY
-      - name: Save the two sample dashboard views
+      - name: Save both layouts on desktop and phone
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -50,5 +54,7 @@ jobs:
           path: |
             ${{ runner.temp }}/sample-dashboard/usage-1440.png
             ${{ runner.temp }}/sample-dashboard/usage-390.png
+            ${{ runner.temp }}/sample-dashboard/chart-1440.png
+            ${{ runner.temp }}/sample-dashboard/chart-390.png
           if-no-files-found: error
           retention-days: 3

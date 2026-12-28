@@ -6,12 +6,20 @@ import {
   UserButton,
   OrganizationSwitcher,
 } from "@clerk/nextjs";
+import type { QueryResult } from "@flash_board/client/viewer";
+import { ResultChart } from "@flash_board/react/chart";
 import { Picker, Trend } from "../components/dashboard-parts";
 import { Breakdown } from "../components/breakdown";
 import { analyze, csv } from "../lib/metrics";
 import type { Event } from "../lib/ledger";
 type Org = { id: string; title: string; budget: number };
-type Data = { url?: string; options: Org[]; current: Org; events: Event[] };
+type Data = {
+  chart?: QueryResult;
+  url?: string;
+  options: Org[];
+  current: Org;
+  events: Event[];
+};
 const usd = (v: number) =>
   v.toLocaleString("en-US", { style: "currency", currency: "USD" });
 const number = (v: number) => v.toLocaleString("en-US");
@@ -38,18 +46,23 @@ export default function Console({ clerk = false }: { clerk?: boolean }) {
     [status, state] = useState("Loading…"),
     [error, fail] = useState(false);
   const seq = useRef(0);
-  async function load(id = "") {
+  async function load(id = "", switchingView = false) {
     const n = ++seq.current;
-    set(null);
+    if (!switchingView) set(null);
     state("Loading…");
+    const query = new URLSearchParams();
+    if (id) query.set("workspace", id);
+    if (new URLSearchParams(location.search).get("view") === "chart")
+      query.set("view", "chart");
     try {
-      const r = await fetch(
-        "/api/report" + (id ? "?workspace=" + encodeURIComponent(id) : ""),
-        { cache: "no-store", method: "POST" },
-      );
+      const r = await fetch("/api/report" + (query.size ? "?" + query : ""), {
+        cache: "no-store",
+        method: "POST",
+      });
       const x = await r.json();
       if (n !== seq.current) return;
       if (!r.ok) {
+        set(null);
         state(
           r.status === 401 && !clerk
             ? "Sign in"
@@ -62,7 +75,10 @@ export default function Console({ clerk = false }: { clerk?: boolean }) {
       set(x);
       state("");
     } catch {
-      if (n === seq.current) state("Report unavailable");
+      if (n === seq.current) {
+        set(null);
+        state("Report unavailable");
+      }
     }
   }
   useEffect(() => {
@@ -161,7 +177,8 @@ export default function Console({ clerk = false }: { clerk?: boolean }) {
         <Dashboard
           key={data.current.id}
           data={data}
-          reload={() => load(data.current.id)}
+          switching={status === "Loading…"}
+          reload={(switchingView) => load(data.current.id, switchingView)}
         />
       ) : (
         <main role="status">
@@ -174,7 +191,15 @@ export default function Console({ clerk = false }: { clerk?: boolean }) {
     </>
   );
 }
-function Dashboard({ data, reload }: { data: Data; reload: () => void }) {
+function Dashboard({
+  data,
+  switching,
+  reload,
+}: {
+  data: Data;
+  switching: boolean;
+  reload: (switchingView?: boolean) => void;
+}) {
   const [model, select] = useState("All"),
     [key, pick] = useState("All"),
     [limit, show] = useState(8);
@@ -203,7 +228,7 @@ function Dashboard({ data, reload }: { data: Data; reload: () => void }) {
               : "No requests yet"}
           </p>
         </div>
-        <button onClick={reload}>Refresh</button>
+        <button onClick={() => reload()}>Refresh</button>
         <button className="primary" disabled={!rows.length} onClick={download}>
           Export CSV
         </button>
@@ -269,14 +294,55 @@ function Dashboard({ data, reload }: { data: Data; reload: () => void }) {
           the preceding three recorded days.
         </p>
       )}
-      {data.url && (
+      {(data.url || data.chart) && (
         <>
-          <h2>Workspace tokens · all requests</h2>
-          <iframe
-            referrerPolicy="no-referrer"
-            title="Workspace tokens"
-            src={data.url}
-          />
+          <div className="row token-view">
+            <h2>Workspace tokens · all requests</h2>
+            <button
+              disabled={switching}
+              onClick={() => {
+                const url = new URL(location.href);
+                if (data.chart) url.searchParams.delete("view");
+                else url.searchParams.set("view", "chart");
+                history.replaceState(history.state, "", url);
+                reload(true);
+              }}
+            >
+              {switching
+                ? "Loading…"
+                : data.chart
+                  ? "Show dashboard"
+                  : "Show single chart"}
+            </button>
+          </div>
+          {data.chart ? (
+            <>
+              <p aria-live="polite">
+                {model === "All"
+                  ? "Select a bar to filter costs and requests."
+                  : "Showing costs and requests for " +
+                    model +
+                    ". Select its bar again to clear."}
+              </p>
+              <ResultChart
+                onSelect={(_, value) => {
+                  if (typeof value === "string")
+                    select(model === value ? "All" : value);
+                }}
+                type="bar"
+                title="Output tokens by model"
+                x="model"
+                y="tokens"
+                data={data.chart}
+              />
+            </>
+          ) : (
+            <iframe
+              referrerPolicy="no-referrer"
+              title="Workspace tokens"
+              src={data.url}
+            />
+          )}
         </>
       )}
       <h2>Requests</h2>

@@ -12,7 +12,7 @@ body {
     sans-serif;
   font-variant-numeric: tabular-nums;
 }
-header,
+header:not(.fb-chart-head),
 aside,
 .row {
   display: flex;
@@ -20,7 +20,7 @@ aside,
   align-items: center;
   gap: 12px;
 }
-header,
+header:not(.fb-chart-head),
 aside {
   padding: 16px max(5%, calc(50% - 550px));
   background: white;
@@ -315,4 +315,12 @@ iframe {
   iframe {
     height: 690px;
   }
+}
+
+.token-view {
+  justify-content: space-between;
+  margin: 34px 0 12px;
+}
+.token-view h2 {
+  margin: 0;
 }
