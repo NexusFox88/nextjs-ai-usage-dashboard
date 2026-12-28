@@ -1,0 +1,25 @@
+services:
+  usage-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+    ports:
+      - "127.0.0.1:${PG_PORT:?}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 1s
+      timeout: 3s
+      retries: 45
+  analytics:
+    image: ghcr.io/nexusfox88/flashboard@sha256:0a4ec43117342c22da6e8b7813b5934fc13e7cec07058247c0878f226734b29d
+    ports:
+      - "127.0.0.1:${BI_PORT:?}:4170"
+    environment:
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?}
+      TOKEN_SECRET: ${TOKEN_SECRET:?}
+      CONNECTION_KEY: ${CONNECTION_KEY:?}
+      PUBLIC_APP_URL: http://127.0.0.1:${BI_PORT:?}
+      DATA_DIR: /tmp/metadata
+      PORT: 4170
+      STATIC_DIR: /app/apps/playground/dist
+      EMBED_PARENT_ORIGINS: '["http://127.0.0.1:${PORT:?}"]'

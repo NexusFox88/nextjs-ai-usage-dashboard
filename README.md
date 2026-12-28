@@ -1,0 +1,75 @@
+# AI usage dashboard for React
+
+Which model caused Tuesday’s spike? Which customer owns the requests? Open a Next.js dashboard, filter by model and API key label, then export the exact rows behind the estimate. Switch workspaces and the server checks membership again.
+
+[Watch the 12-second walkthrough](https://github.com/NexusFox88/nextjs-ai-usage-dashboard/raw/refs/heads/main/media/usage.mp4) · [Try a standalone chart](https://nexusfox88.github.io/FlashBoard/templates/ai-usage/) · [Compare tenant isolation patterns](https://nexusfox88.github.io/FlashBoard/learn/tenant-safe-react-dashboard/)
+
+![Daily spend with a June 11 spike and a breakdown by model](media/usage.png)
+
+## Run it locally
+
+Use Node 24, Bash, OpenSSL, curl and Docker Compose v2 on macOS or Linux. Start Docker, then run
+
+```sh
+git clone https://github.com/NexusFox88/nextjs-ai-usage-dashboard.git
+cd nextjs-ai-usage-dashboard
+npm ci --ignore-scripts
+npm run demo
+```
+
+Choose a disposable password at the prompt. Sign in at <http://127.0.0.1:3200> as `viewer@example.invalid`. No paid model, provider account or outgoing email is required. The script starts a private PostgreSQL 17 database, Better Auth, Next.js and the public FlashBoard 0.8.1 image. It binds to loopback. Stop with Ctrl+C to remove the disposable services and data. If ports collide, set `PORT`, `BI_PORT` and `PG_PORT` before starting. Restart after an hour to renew the demo issuer.
+
+1. Studio North has 126 requests, 58,905,000 tokens and $255.216 of estimated spend. June 11 exceeds twice the average of the preceding three recorded days.
+2. Select **Atlas** and **chat**. Export 14 requests. The workspace budget and the embedded token chart stay scoped to all workspace traffic.
+3. Switch to **Paper Supply**. The filters reset. The estimate becomes $127.608. Both workspaces deliberately reuse request IDs.
+
+## Verify a change
+
+```sh
+npx playwright install chromium
+npm run verify
+```
+
+This starts fresh services, runs an AI SDK completion with a deterministic test provider, checks concurrent delivery and conflicting retries, and drives Chromium at desktop and phone sizes. It removes a membership, retries a previously authorized iframe query and replays a signed-out cookie. The expected responses are 403 and 401. Use the disposable environment only.
+
+**Try a regression.** In a throwaway branch, change the duplicate check in [ledger.ts](lib/ledger.ts) to accept every replay, even when the token count changes. The conflicting replay assertion should fail. Restore the comparison and rerun. The version on main is the working solution.
+
+> Ask your coding agent to trace one Atlas request from the AI SDK callback to the CSV. Add a test for a retry with a different key label. Keep the first accepted counts, reject the conflicting retry and prove that a matching request ID in another workspace still succeeds.
+
+## Connect your server
+
+[recordStep](lib/ledger.ts) accepts the SDK's token counts on the server. For one model per request, call it from an awaited completion callback. For tools or model switches, record each step with its own stable occurrence ID and rate. Never record a total and its constituent steps together.
+
+```ts
+onFinish: async ({ totalUsage }) => {
+  await recordStep(
+    pool,
+    verifiedWorkspace.id,
+    {
+      id: durableRequestId,
+      day: acceptedAt.toISOString().slice(0, 10),
+      model: "Atlas",
+      keyLabel: "worker",
+    },
+    totalUsage,
+  );
+};
+```
+
+Use a non-secret label, never a key value. No prompt or completion is stored. The database enforces uniqueness per workspace. On retry the accepted event must match in full. A delivery failure still needs a durable retry in your host.
+
+Replace the sample prices in [ledger.ts](lib/ledger.ts) before interpreting figures. They are USD per million input and output tokens. The current rate table reprices historical events. The estimate excludes cache discounts, tiers, special token classes, taxes and credits. Store effective-dated rates before using this pattern for invoices. The report fails above 5,000 rows per workspace. Aggregate on the server before scaling.
+
+For an independent comparison with a **dedicated** [Langfuse Metrics v2](https://langfuse.com/docs/metrics/features/metrics-api) project, set `DATABASE_URL`, `LANGFUSE_BASE_URL` (HTTPS origin), `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` privately. Run `node --experimental-strip-types scripts/reconcile.ts studio 2026-06-01 2026-06-15`. This compares the UTC interval to a project total and exits nonzero on disagreement. Make sure the project covers exactly that workspace and period. Allow for ingestion delay. The automated test uses a response fixture, not a live Langfuse account.
+
+## Use your own login
+
+The demo is for local use. For a separate deployment, start with a dedicated empty PostgreSQL database. Set `DATABASE_URL` and `APP_ORIGIN` on the server. Keep `SEED_DEMO` unset. Inspect [schema.sql](scripts/schema.sql) before running `npm run setup`. Separate the migration role from runtime access. Use HTTPS and a private secret store.
+
+- **Better Auth** uses `BETTER_AUTH_URL` and a random `BETTER_AUTH_SECRET` of at least 32 characters. Provision users in your host. Public registration is disabled. Map the authenticated user ID to a workspace in `membership`. The report route reloads memberships on every request.
+- **Clerk Organizations** uses `AUTH_PROVIDER=clerk`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and server-only `CLERK_SECRET_KEY`. Set these before building and at runtime. Enable organizations and map each organization ID to one `workspace.clerk_org`. [The route](app/api/report/route.ts) checks live membership for the active organization. Check switching, removal and revocation with your own Clerk test instance before deployment. The automated browser flow covers Better Auth.
+- **FlashBoard** is optional for the React cost view. With all three BI variables absent the report omits the iframe. For embedding, grant a dedicated reader SELECT on `usage_event`, set `BI_URL`, `USAGE_READER_URL` and a bootstrap `ADMIN_TOKEN` only for `node --experimental-strip-types scripts/provision.ts /absolute/private/host.env`. Configure the host origin on your service. Load only the resulting BI variables in the application and rotate the scoped issuer before expiry. Build and run with `npm run build` and `npm start`.
+
+A new grant under the same login replaces the previous workspace policy. Better Auth session deletion revokes that login's viewer grants. An access denial on refresh also revokes them. Out-of-band membership changes need a host hook calling [revoke](lib/embed.ts) for affected logins, including Clerk sign-outs and removed memberships. Otherwise an existing iframe grant can last up to 120 seconds. Data already displayed or downloaded cannot be recalled.
+
+The React meter, charts and viewer SDK come from [FlashBoard](https://github.com/NexusFox88/FlashBoard). This MIT example is maintained by the same project.

@@ -1,0 +1,36 @@
+{
+  "name": "nextjs-ai-usage-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.20.0"
+  },
+  "scripts": {
+    "demo": "bash scripts/demo.sh",
+    "verify": "bash scripts/demo.sh --verify",
+    "dev": "next dev --webpack",
+    "build": "next build --webpack",
+    "start": "next start",
+    "setup": "node --experimental-strip-types scripts/setup.ts",
+    "test": "node --experimental-strip-types --test test/*.test.ts",
+    "browser": "node --experimental-strip-types test/browser.ts"
+  },
+  "dependencies": {
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "pg": "8.23.1",
+    "ai": "6.0.354",
+    "better-auth": "1.7.32",
+    "@clerk/nextjs": "7.15.3",
+    "@flash_board/client": "0.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/react": "19.3.4",
+    "@types/pg": "8",
+    "playwright": "1.65.2",
+    "typescript": "5.9.3"
+  }
+}
