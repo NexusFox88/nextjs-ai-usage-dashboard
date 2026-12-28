@@ -1,5 +1,8 @@
 name: Verify AI usage dashboard
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -16,4 +19,36 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npx playwright install --with-deps chromium
-      - run: npm run verify
+      - name: Verify the dashboard with synthetic workspaces
+        env:
+          CAPTURE_DIR: ${{ github.event_name == 'workflow_dispatch' && format('{0}/sample-dashboard', runner.temp) || '' }}
+        run: |
+          if [ -n "$CAPTURE_DIR" ]; then mkdir -p "$CAPTURE_DIR"; fi
+          npm run verify
+          if [ -n "$CAPTURE_DIR" ]; then
+            test -s "$CAPTURE_DIR/usage-1440.png"
+            test -s "$CAPTURE_DIR/usage-390.png"
+          fi
+          cat >> "$GITHUB_STEP_SUMMARY" <<'SUMMARY'
+          ## What the demo verified
+
+          | In the sample app | Expected result |
+          | --- | --- |
+          | Open Studio North | $255.22 estimated spend and 47,736,000 input tokens |
+          | Filter to Atlas and chat | 14 requests in the CSV |
+          | Switch to Paper Supply | $127.61 estimated spend and 23,868,000 input tokens |
+          | Replay a revoked chart read | 403 |
+          | Replay the signed-out login | 401 |
+
+          Chromium runs at 1440 and 390 pixels. These checks use an isolated database, a local Better Auth login, a test model and signed Clerk fixtures. They do not verify a live provider account.
+          SUMMARY
+      - name: Save the two sample dashboard views
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sample-dashboard
+          path: |
+            ${{ runner.temp }}/sample-dashboard/usage-1440.png
+            ${{ runner.temp }}/sample-dashboard/usage-390.png
+          if-no-files-found: error
+          retention-days: 3

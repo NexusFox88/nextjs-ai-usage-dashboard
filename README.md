@@ -6,6 +6,16 @@ Which model caused Tuesday’s spike? Which customer owns the requests? Open a N
 
 ![Daily spend with a June 11 spike and a breakdown by model](media/usage.png)
 
+## Try the dashboard on GitHub
+
+Use a fresh copy of this template to see the dashboard and test a customer switch without installing Docker on your laptop. GitHub Actions runs the same checks as the local demo. No external database, model credentials or repository secrets are required.
+
+1. [Create your own copy](https://github.com/NexusFox88/nextjs-ai-usage-dashboard/generate). Review the [workflow](.github/workflows/usage.yml) and use a repository where you can run GitHub Actions. Your account’s runner allowance applies.
+2. In **your copy**, open **Actions → Verify AI usage dashboard → Run workflow**. Choose the default branch. A manual run creates the screenshots. Automatic push checks skip them.
+3. On the run summary, compare the two workspace totals and the denied requests. Download **sample-dashboard** under **Artifacts** within three days for desktop and phone screenshots. Both views use fictional requests and sample rates.
+
+The checks run in your repository. No report is sent back to FlashBoard. For a clickable dashboard, [try the browser example](https://nexusfox88.github.io/FlashBoard/templates/ai-usage/#workshop) or start the full application below. Keep screenshot capture restricted to synthetic workspaces.
+
 ## Run it locally
 
 Use Node 24, Bash, OpenSSL, curl and Docker Compose v2 on macOS or Linux. Start Docker, then run
