@@ -17,13 +17,21 @@ test("Langfuse v2 uses UTC range, fails on missing totals and never treats them 
     assert(!u.toString().includes("synthetic"));
     const q = JSON.parse(u.searchParams.get("query")!);
     assert.equal(q.fromTimestamp, args[3].toISOString());
+    assert.deepEqual(q.timeDimension, { granularity: "day" });
+    assert.equal(q.config.row_limit, 1000);
     assert.equal(q.toTimestamp, args[4].toISOString());
     assert.deepEqual(q.metrics, [
       { measure: "totalCost", aggregation: "sum" },
       { measure: "count", aggregation: "count" },
     ]);
     return Response.json({
-      data: [{ sum_totalCost: 255.216, count_count: 126 }],
+      data: [
+        {
+          time_dimension: args[3].toISOString(),
+          sum_totalCost: 255.216,
+          count_count: 126,
+        },
+      ],
     });
   });
   assert.equal(value, 255.216);
@@ -44,8 +52,13 @@ test("An empty project cannot reconcile a zero-cost day", async () => {
       "test",
       "synthetic",
       new Date(0),
-      new Date(1),
-      async () => Response.json({ data: [row] }),
+      new Date(86400000),
+      async () =>
+        Response.json({
+          data: [
+            { time_dimension: "1970-01-01T00:00:00Z", ...(row as object) },
+          ],
+        }),
     );
   assert.equal(await cost({ sum_totalCost: 0, count_count: 1 }), 0);
   for (const count_count of [undefined, null, 0, -1, 1.5, "0"]) {
@@ -60,4 +73,37 @@ test("An empty project cannot reconcile a zero-cost day", async () => {
       /unambiguous/,
     );
   }
+});
+
+test("UTC totals exclude midnight of the next day and refuse duplicate or truncated buckets", async () => {
+  const run = (data: unknown[], to = "2026-06-03") =>
+    projectCost(
+      "https://region.example",
+      "test",
+      "test",
+      new Date("2026-06-01"),
+      new Date(to),
+      async () => Response.json({ data }),
+    );
+  const first = {
+    time_dimension: "2026-06-01T00:00:00.000000Z",
+    sum_totalCost: 1.25,
+    count_count: 2,
+  };
+  const second = { ...first, time_dimension: "2026-06-02T00:00:00Z" };
+  const midnight = {
+    ...first,
+    time_dimension: "2026-06-03T00:00:00Z",
+    sum_totalCost: 11,
+  };
+  assert.equal(await run([second, midnight, first]), 2.5);
+  for (const rows of [
+    [first, first],
+    [midnight],
+    [{}],
+    [{ ...first, time_dimension: "2026-06-01T10:00:00Z" }],
+  ]) {
+    await assert.rejects(run(rows), /unambiguous/);
+  }
+  await assert.rejects(run([first], "2030-01-01"), /interval/);
 });

@@ -25,6 +25,7 @@ assert.ok(
 const pool = new Pool({ connectionString: DATABASE_URL });
 const dir = process.argv[2];
 // Terminate test TLS on loopback and forward only Metrics reads to Langfuse.
+let logged = false;
 const tls = createServer(
   { key: readFileSync(dir + "/key"), cert: readFileSync(dir + "/cert") },
   async (req, res) => {
@@ -35,7 +36,22 @@ const tls = createServer(
         redirect: "error",
         signal: AbortSignal.timeout(9000),
       });
-      res.writeHead(response.status).end(await response.text());
+      const text = await response.text();
+      if (!logged && response.ok) {
+        const { data } = JSON.parse(text);
+        if (data?.length) {
+          logged = true;
+          console.log(
+            "Synthetic UTC observations",
+            data.map(({ time_dimension, sum_totalCost, count_count }) => [
+              time_dimension,
+              sum_totalCost,
+              count_count,
+            ]),
+          );
+        }
+      }
+      res.writeHead(response.status).end(text);
     } catch {
       res.writeHead(502).end();
     }
@@ -109,7 +125,7 @@ try {
   assert.equal(await record(pool, "north", row), "duplicate");
   await record(pool, "south", { ...row, input: 900000 });
   await record(pool, "north", { ...row, id: "outside", day: last });
-  const spans = [span(end - day, 0.1), span(end - 1000, 0.05), span(end, 0.4)];
+  const spans = [span(end - day, 0.1), span(end - 1, 0.05), span(end, 0.4)];
   const sent = await fetch(LF_HTTP + "/api/public/otel/v1/traces", {
     method: "POST",
     redirect: "error",
@@ -144,6 +160,7 @@ try {
   }
   assert.equal(observed?.toFixed(6), "0.550000");
   await assert.rejects(total(end - 3 * day, end - 2 * day), /unambiguous/);
+  assert.equal(await total(end, end + day), 0.4);
   await compare(0);
   await record(pool, "north", { ...row, id: "unmatched", input: 1 });
   await compare(0.000001);

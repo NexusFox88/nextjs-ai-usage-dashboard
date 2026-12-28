@@ -82,7 +82,7 @@ Two workspaces can share the same request ID. Comparing one workspace to a total
 node --experimental-strip-types scripts/reconcile.ts studio 2026-06-01 2026-06-15
 ```
 
-The end day is exclusive. A match exits 0. A difference prints the local estimate, project cost and signed difference in USD to six-decimal precision and exits 1. An empty observation window, missing total or service error stops the comparison. Let ingestion finish before investigating a mismatch. Matching totals alone cannot prove that every request was recorded or that your provider invoice is correct.
+The end day is exclusive. Langfuse can include observations at the cutoff, so the comparison groups by UTC day and drops the ending day. Use at most 999 days per run to leave room for that extra bucket. A match exits 0. A difference prints the local estimate, project cost and signed difference in USD to six-decimal precision and exits 1. An empty observation window, missing total or service error stops the comparison. Let ingestion finish before investigating a mismatch. Matching totals alone cannot prove that every request was recorded or that your provider invoice is correct.
 
 ## Use your own login
 
