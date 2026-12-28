@@ -66,7 +66,12 @@ export default function Console({ clerk = false }: { clerk?: boolean }) {
     }
   }
   useEffect(() => {
-    void load();
+    // Issuing a viewer changes the active grant. Skip a discarded mount
+    // (including React Strict Mode's effect replay) before sending the POST.
+    const mount = seq.current;
+    queueMicrotask(() => {
+      if (mount === seq.current) void load();
+    });
     return () => {
       seq.current++;
     };

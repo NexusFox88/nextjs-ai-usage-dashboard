@@ -14,6 +14,7 @@
     "start": "next start",
     "setup": "node --experimental-strip-types scripts/setup.ts",
     "test": "node --experimental-strip-types --test test/*.test.ts",
+    "check:clerk": "node test/clerk.live.mjs",
     "browser": "node --experimental-strip-types test/browser.ts"
   },
   "dependencies": {
@@ -28,6 +29,7 @@
     "@flash_board/client": "0.8.1"
   },
   "devDependencies": {
+    "@clerk/testing": "2.3.22",
     "@types/node": "22.20.8",
     "@types/react": "19.3.4",
     "@types/pg": "8",

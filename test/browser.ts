@@ -52,12 +52,20 @@ try {
       assert.equal(res.status, expected);
     };
     const first = nextRead();
+    let reportPosts = 0;
+    page.on("request", (req) => {
+      if (req.method() === "POST" && req.url() === origin + "/api/report")
+        reportPosts++;
+    });
     await page.goto("/");
+    await page.getByLabel("Email").waitFor();
+    assert.equal(reportPosts, 1, "one request for the initial mount");
     await page.getByLabel("Email").fill("viewer@example.invalid");
     await page.getByLabel("Password").fill(process.env.DEMO_PASSWORD);
     await page.getByRole("button", { name: "Sign in" }).click();
     const spend = page.getByTestId("spend");
     await spend.waitFor();
+    assert.equal(reportPosts, 2, "one additional request after login");
     await checkViewer(first, 200);
     if (bi) {
       await page.locator("iframe").scrollIntoViewIfNeeded();

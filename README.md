@@ -89,7 +89,7 @@ The end day is exclusive. Langfuse can include observations at the cutoff, so th
 The demo is for local use. For a separate deployment, start with a dedicated empty PostgreSQL database. Set `DATABASE_URL` and `APP_ORIGIN` on the server. Keep `SEED_DEMO` unset. Inspect [schema.sql](scripts/schema.sql) before running `npm run setup`. Separate the migration role from runtime access. Use HTTPS and a private secret store.
 
 - **Better Auth** uses `BETTER_AUTH_URL` and a random `BETTER_AUTH_SECRET` of at least 32 characters. Provision users in your host. Public registration is disabled. Map the authenticated user ID to a workspace in `membership`. The report route reloads memberships on every request.
-- **Clerk Organizations** uses `AUTH_PROVIDER=clerk`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and server-only `CLERK_SECRET_KEY`. Set these before building and at runtime. Enable organizations and map each organization ID to one `workspace.clerk_org`. [The route](app/api/report/route.ts) checks live membership for the active organization. Check switching, removal and revocation with your own Clerk test instance before deployment. The automated browser flow covers Better Auth. To embed with Clerk, configure the webhook below before serving traffic.
+- **Clerk Organizations** uses `AUTH_PROVIDER=clerk`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and server-only `CLERK_SECRET_KEY`. Set these before building and at runtime. Enable organizations and map each organization ID to one `workspace.clerk_org`. [The route](app/api/report/route.ts) checks live membership for the active organization. Check switching, removal and revocation with your own Clerk test instance before deployment. The default browser check covers Better Auth. [Test two Clerk organizations locally](#test-a-clerk-organization-switch) with a development instance. To embed with Clerk, configure the webhook below before serving traffic.
 - **FlashBoard** is optional for the React cost view. With all three BI variables absent the report omits the iframe. For embedding, grant a dedicated reader SELECT on `usage_event`, set `BI_URL`, `USAGE_READER_URL` and a bootstrap `ADMIN_TOKEN` only for `node --experimental-strip-types scripts/provision.ts /absolute/private/host.env`. Configure the host origin on your service. Load only the resulting BI variables in the application and rotate the scoped issuer before expiry. Build and run with `npm run build` and `npm start`.
 
 ## Remove access from an open Clerk dashboard
@@ -109,3 +109,20 @@ Delivery is asynchronous. Without a successful delivery, an existing iframe gran
 `npm run verify` signs local event fixtures, verifies them with the Clerk SDK and replays reads against the running FlashBoard service. It also checks expired and altered events, failed revocation followed by retry, duplicate delivery and a switch to another organization. These checks use synthetic memberships. Test delivery from your own Clerk instance before deploying.
 
 The React meter, charts and viewer SDK come from [FlashBoard](https://github.com/NexusFox88/FlashBoard). This MIT example is maintained by the same project.
+
+## Test a Clerk organization switch
+
+Use this check to answer two questions. Did the embedded chart change to the new customer's total? Can the previous viewer still read its chart?
+
+1. Run your trusted Next.js host and FlashBoard on loopback with the [Clerk configuration](#use-your-own-login) and [webhook settings](#remove-access-from-an-open-clerk-dashboard) above. Use a separate Clerk **development** instance with [Test mode](https://clerk.com/docs/guides/development/testing/test-emails-and-phones) on. The default `npm run demo` starts Better Auth.
+2. Use one existing test user in two organizations. Map each organization to a different workspace. Give each workspace a different positive input token total. Use the **Input tokens** chart in the [sample board](scripts/provision.ts) and calculate the expected sums from your test records.
+3. In a separate trusted terminal, load only `APP_ORIGIN`, `BI_URL`, `BI_BOARD`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` from your private development environment. Both origins must be local, with no trailing slash. Replace the organization IDs and totals in this example, in the order you want to visit them.
+
+```sh
+npx playwright install chromium
+CLERK_TEST_EMAIL='viewer+clerk_test@example.com' \
+CLERK_TEST_ORGS='{"org_Studio":47736000,"org_Paper":23868000}' \
+npm run check:clerk
+```
+
+The [browser check](test/clerk.live.mjs) uses Clerk's Playwright helper with an existing `+clerk_test@example.com` identity. It reads each chart in Chromium, requires the first viewer to return 403 after the switch and signs out. It does not change memberships. To check automatic webhook delivery, follow the separate removal test above.
