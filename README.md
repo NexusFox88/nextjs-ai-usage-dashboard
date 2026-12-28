@@ -96,11 +96,13 @@ The demo is for local use. For a separate deployment, start with a dedicated emp
 
 A customer leaves an organization while a chart is open on two devices. A membership check stops the next report from loading. The webhook also invalidates the viewer grants that those devices already hold.
 
-1. Apply [the schema](scripts/schema.sql) with your migration role. Existing installs can run it again. Give the app SELECT, INSERT, UPDATE and DELETE on `clerk_viewer`. The reporting database reader needs no access to this table.
+1. Apply [the schema](scripts/schema.sql) with your migration role. For upgrades, run it again before deploying the new server to add the nullable `grant_id` column. Existing grants remain revocable. Give the app SELECT, INSERT, UPDATE and DELETE on `clerk_viewer`. The reporting database reader needs no access to this table.
 2. In your Clerk instance, add the HTTPS endpoint `/api/webhooks/clerk` on your app origin. Subscribe to `organizationMembership.deleted`, `session.ended`, `session.revoked` and `session.removed`. Set `CLERK_WEBHOOK_SIGNING_SECRET` on the server from this endpoint's signing secret. It is distinct from the Clerk API key. A Clerk embed request without this setting returns 503.
 3. Open the same organization from two logins, then switch one login to a second organization. Remove the user from the first organization. Check that the delivered webhook returned 204, retry the previous chart read and expect 403. The other organization should still work. End that login and retry its chart read too.
 
-[The handler](app/api/webhooks/clerk/route.ts) uses [Clerk's signature verifier](https://clerk.com/docs/reference/backend/verify-webhook). It rejects invalid deliveries with 400. A failed revocation returns 503 and retains the lookup for retry. Only a hashed login reference, membership ID and expiry are stored. Expired lookups are pruned on subsequent grants. A new grant for a login replaces its earlier workspace policy.
+[The handler](app/api/webhooks/clerk/route.ts) uses [Clerk's signature verifier](https://clerk.com/docs/reference/backend/verify-webhook). It rejects invalid deliveries with 400. A failed revocation returns 503 and retains the lookup for retry. The lookup stores a hashed login reference, membership ID, random grant ID and expiry. Expired lookups are pruned on subsequent grants.
+
+A new grant for the same login replaces its earlier workspace policy. If you switch organizations while a check is still running, the earlier check cannot revoke the new grant or return its own superseded viewer URL. A session revocation still applies to the whole login.
 
 Delivery is asynchronous. Without a successful delivery, an existing iframe grant can last up to 120 seconds. Data already displayed or downloaded cannot be recalled. Better Auth revokes on session deletion and denied refresh. Connect any out-of-band Better Auth membership change to [revoke](lib/embed.ts) for the affected logins.
 

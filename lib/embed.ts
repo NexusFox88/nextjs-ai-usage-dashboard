@@ -7,7 +7,11 @@ function context() {
   const { BI_URL, BI_BOARD, BI_ISSUER } = process.env;
   if (!BI_URL && !BI_BOARD && !BI_ISSUER) return;
   if (!BI_URL || !BI_BOARD || !BI_ISSUER) throw Error("Incomplete host setup");
-  const client = createClient({ baseUrl: BI_URL, token: BI_ISSUER });
+  const client = createClient({
+    baseUrl: BI_URL,
+    token: BI_ISSUER,
+    timeoutMs: 5000,
+  });
   return { client, board: BI_BOARD, origin: new URL(BI_URL).origin };
 }
 export async function revokeKey(accessKey: string) {

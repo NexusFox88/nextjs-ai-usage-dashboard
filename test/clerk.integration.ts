@@ -109,6 +109,72 @@ try {
     }),
     /unavailable/,
   );
+  // A row created before the grant_id migration must still be revocable.
+  const previous = await issue("legacy", "mem_legacy");
+  const updated = await db().query(
+    "update clerk_viewer set grant_id=null where membership_id=$1",
+    ["mem_legacy"],
+  );
+  assert.equal(updated.rowCount, 1);
+  assert.equal(
+    (await POST(event("organizationMembership.deleted", "mem_legacy"))).status,
+    204,
+  );
+  assert.equal(await previous(), 403);
+  // A slow response from the previous tab cannot revoke a newer grant,
+  // even if both tabs use the same membership.
+  for (const next of ["mem_next", "mem_previous"]) {
+    let current: (() => Promise<number>) | undefined;
+    const stale = await clerkViewer(
+      "clerk:race",
+      "studio",
+      "mem_previous",
+      async () => {
+        current = await issue(
+          "race",
+          next,
+          next === "mem_next" ? "paper" : "studio",
+        );
+        return false;
+      },
+    );
+    assert.equal(stale, null);
+    assert(current);
+    assert.equal(await current(), 200);
+    assert.equal(
+      (await POST(event("organizationMembership.deleted", next))).status,
+      204,
+    );
+    assert.equal(await current(), 403);
+  }
+  const removedWhileChecking = await clerkViewer(
+    "clerk:late",
+    "studio",
+    "mem_late",
+    async () => {
+      assert.equal(
+        (await POST(event("organizationMembership.deleted", "mem_late")))
+          .status,
+        204,
+      );
+      return true;
+    },
+  );
+  assert.equal(removedWhileChecking, null);
+  const superseded = await clerkViewer(
+    "clerk:two",
+    "studio",
+    "mem_old",
+    async () => {
+      const newViewer = await issue("two", "mem_new", "paper");
+      assert.equal(await newViewer(), 200);
+      return true;
+    },
+  );
+  assert.equal(superseded, null);
+  console.log(
+    "Overlapping confirmations and revocation during grant issuance passed",
+  );
   console.log(
     "Signed Clerk fixtures passed: membership, session, scope, stale events, retry and replay",
   );

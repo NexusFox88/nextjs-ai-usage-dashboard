@@ -29,3 +29,6 @@ CREATE TABLE IF NOT EXISTS clerk_viewer (
 );
 CREATE INDEX IF NOT EXISTS clerk_viewer_member ON clerk_viewer(membership_id);
 CREATE INDEX IF NOT EXISTS clerk_viewer_expiry ON clerk_viewer(valid_until);
+
+-- Existing installations can keep their current grants until refresh or expiry.
+ALTER TABLE clerk_viewer ADD COLUMN IF NOT EXISTS grant_id uuid;

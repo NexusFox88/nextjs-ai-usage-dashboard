@@ -1,5 +1,22 @@
+import { randomUUID } from "node:crypto";
+import type { PoolClient } from "pg";
 import { db } from "./db.ts";
 import { embed, keyFor, revokeKey, viewerLifetime } from "./embed.ts";
+
+async function transaction<T>(run: (client: PoolClient) => Promise<T>) {
+  const client = await db().connect();
+  try {
+    await client.query("begin");
+    const value = await run(client);
+    await client.query("commit");
+    return value;
+  } catch (error) {
+    await client.query("rollback");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
 
 export async function clerkViewer(
   login: string,
@@ -13,42 +30,58 @@ export async function clerkViewer(
     throw Error("Configure Clerk membership revocation before embedding");
   const pool = db();
   const key = keyFor(login);
+  const grant = randomUUID();
   await pool.query("delete from clerk_viewer where valid_until <= now()");
-  // Bind the new grant before rechecking Clerk so removal cannot go unnoticed
-  // between a membership lookup and the first read of the iframe.
-  const url = await embed(login, tenant);
+
+  // Lock the login row before changing its viewer policy. A webhook must
+  // finish revoking the old grant before the new one replaces it.
+  const url = await transaction(async (client) => {
+    await client.query(
+      `insert into clerk_viewer(access_key,membership_id,grant_id,valid_until)
+       values ($1,$2,$3,now())
+       on conflict(access_key) do update set
+       membership_id=excluded.membership_id,grant_id=excluded.grant_id`,
+      [key, membershipId, grant],
+    );
+    const viewer = await embed(login, tenant);
+    await client.query(
+      `update clerk_viewer set valid_until=clock_timestamp()+$2*interval '1 second'
+       where access_key=$1`,
+      [key, viewerLifetime],
+    );
+    return viewer;
+  });
+
+  // Publish the mapping before the final Clerk check. The login can change
+  // organizations or receive a deletion event while that check is in flight.
   let allowed = false;
   try {
-    await pool.query(
-      `insert into clerk_viewer(access_key,membership_id,valid_until)
-       values ($1,$2,now()+$3*interval '1 second')
-       on conflict(access_key) do update set
-       membership_id=excluded.membership_id,valid_until=excluded.valid_until`,
-      [key, membershipId, viewerLifetime],
-    );
     allowed = await confirm();
-    return allowed ? url : null;
+    if (!allowed) return null;
+    const current = await pool.query(
+      "select 1 from clerk_viewer where access_key=$1 and grant_id=$2 and valid_until>now()",
+      [key, grant],
+    );
+    return current.rowCount ? url : null;
   } finally {
-    if (!allowed) await revokeKey(key);
+    if (!allowed) await withdraw({ key, grant });
   }
 }
 
-// Leave rows available for retry until the issuer confirms revocation.
-export async function withdraw(by: { key: string } | { membership: string }) {
-  const pool = db();
-  const { rows } = await pool.query<{
-    access_key: string;
-    membership_id: string;
-  }>(
-    `select access_key,membership_id from clerk_viewer
-      where (access_key=$1 or membership_id=$2) and valid_until>now()`,
-    "key" in by ? [by.key, null] : [null, by.membership],
-  );
-  for (const { access_key, membership_id } of rows) {
-    await revokeKey(access_key);
-    await pool.query(
-      "delete from clerk_viewer where access_key=$1 and membership_id=$2",
-      [access_key, membership_id],
+export async function withdraw(
+  by: { key: string; grant?: string } | { membership: string },
+) {
+  await transaction(async (client) => {
+    // DELETE takes the same row lock as issuance. Rollback restores the
+    // revocation lookup if the issuer is unavailable and Clerk retries.
+    const { rows } = await client.query<{ access_key: string }>(
+      `delete from clerk_viewer where valid_until>now()
+        and ((access_key=$1 and ($2::uuid is null or grant_id=$2)) or membership_id=$3)
+        returning access_key`,
+      "key" in by
+        ? [by.key, by.grant ?? null, null]
+        : [null, null, by.membership],
     );
-  }
+    for (const { access_key } of rows) await revokeKey(access_key);
+  });
 }
