@@ -97,7 +97,15 @@ test("UTC totals exclude midnight of the next day and refuse duplicate or trunca
     sum_totalCost: 11,
   };
   assert.equal(await run([second, midnight, first]), 2.5);
+  const idle = {
+    time_dimension: "2026-06-02",
+    sum_totalCost: null,
+    count_count: 0,
+  };
+  assert.equal(await run([first, idle, midnight]), 1.25);
   for (const rows of [
+    [idle, midnight],
+    [first, { ...idle, sum_totalCost: 11 }],
     [first, first],
     [midnight],
     [{}],

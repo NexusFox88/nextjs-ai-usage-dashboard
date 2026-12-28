@@ -39,7 +39,7 @@ const tls = createServer(
       const text = await response.text();
       if (!logged && response.ok) {
         const { data } = JSON.parse(text);
-        if (data?.length) {
+        if (data?.some((row) => row.count_count > 0)) {
           logged = true;
           console.log(
             "Synthetic UTC observations",
@@ -161,6 +161,9 @@ try {
   assert.equal(observed?.toFixed(6), "0.550000");
   await assert.rejects(total(end - 3 * day, end - 2 * day), /unambiguous/);
   assert.equal(await total(end, end + day), 0.4);
+  const sparse = await total(end - 3 * day, end);
+  assert.equal(sparse.toFixed(6), "0.150000");
+  console.log("Two idle days followed by one active day", sparse);
   await compare(0);
   await record(pool, "north", { ...row, id: "unmatched", input: 1 });
   await compare(0.000001);

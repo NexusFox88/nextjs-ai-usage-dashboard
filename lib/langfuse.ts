@@ -70,6 +70,13 @@ export async function projectCost(
       throw Error("No unambiguous project total");
     seen.add(time);
     if (time === to.getTime()) continue;
+    // Langfuse fills idle dates. They contribute nothing and cannot by
+    // themselves establish a successful zero-dollar reconciliation.
+    if (
+      row.count_count === 0 &&
+      (row.sum_totalCost === null || row.sum_totalCost === 0)
+    )
+      continue;
     if (
       !Number.isSafeInteger(row.count_count) ||
       row.count_count <= 0 ||
