@@ -337,11 +337,13 @@ function Dashboard({
               />
             </>
           ) : (
-            <iframe
-              referrerPolicy="no-referrer"
-              title="Workspace tokens"
-              src={data.url}
-            />
+            <div className="token-embed">
+              <iframe
+                referrerPolicy="no-referrer"
+                title="Workspace tokens"
+                src={data.url}
+              />
+            </div>
           )}
         </>
       )}

@@ -83,6 +83,30 @@ try {
         .getByText("Input tokens", { exact: true })
         .first()
         .waitFor();
+    if (bi && width === 1440) {
+      const frame = page.frameLocator("iframe");
+      await frame.locator("svg.fb-plot").waitFor();
+      for (const w of [320, 360, 390, 640, 768, 900, 914, 915, 1024, 1440]) {
+        await page.setViewportSize({ width: w, height: 1030 });
+        await page.evaluate(
+          () =>
+            new Promise<void>((resolve) =>
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => resolve()),
+              ),
+            ),
+        );
+        const overflow = await frame.locator("body").evaluate(async () => {
+          await document.fonts.ready;
+          return document.documentElement.scrollHeight - innerHeight;
+        });
+        assert(
+          overflow <= 1,
+          "Initial dashboard needs " + overflow + " more pixels at " + w + "px",
+        );
+      }
+      console.log("Both iframe charts fit at ten viewport widths");
+    }
     assert.equal(await spend.textContent(), "$255.22");
     assert(
       await page.evaluate(

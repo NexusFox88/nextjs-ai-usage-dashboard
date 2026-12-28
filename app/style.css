@@ -290,11 +290,15 @@ th {
     overflow: auto;
   }
 }
-iframe {
+.token-embed {
+  container: token-embed / inline-size;
+}
+.token-embed iframe {
+  display: block;
   border: 0;
   border-radius: 12px;
   width: 100%;
-  height: 460px;
+  height: calc(340px + 19cqw);
   background: white;
 }
 @media (max-width: 640px) {
@@ -312,9 +316,6 @@ iframe {
   .fs-trend button:nth-child(even) {
     padding-bottom: 21px;
   }
-  iframe {
-    height: 690px;
-  }
 }
 
 .token-view {
@@ -323,4 +324,16 @@ iframe {
 }
 .token-view h2 {
   margin: 0;
+}
+
+/* The embedded dashboard stacks below 751px of content plus 36px per side. */
+@container token-embed (width < 823px) {
+  .token-embed iframe {
+    height: calc(580px + 42cqw);
+  }
+}
+@container token-embed (width < 350px) {
+  .token-embed iframe {
+    height: 810px;
+  }
 }
