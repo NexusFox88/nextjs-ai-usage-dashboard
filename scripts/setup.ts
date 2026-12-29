@@ -55,6 +55,7 @@ try {
           "insert into membership(subject,tenant) values ($1,$2) on conflict do nothing",
           [user.id, id],
         );
+        if (process.env.LOCAL_INFERENCE === "1") continue;
         for (let day = 1; day <= 14; day++)
           for (let i = 0; i < 9; i++) {
             const n =

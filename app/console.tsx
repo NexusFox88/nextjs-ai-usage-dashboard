@@ -8,12 +8,14 @@ import {
 } from "@clerk/nextjs";
 import type { QueryResult } from "@flash_board/client/viewer";
 import { ResultChart } from "@flash_board/react/chart";
+import { LocalInference } from "../components/local-inference";
 import { Picker, Trend } from "../components/dashboard-parts";
 import { Breakdown } from "../components/breakdown";
 import { analyze, csv } from "../lib/metrics";
 import type { Event } from "../lib/ledger";
 type Org = { id: string; title: string; budget: number };
 type Data = {
+  inference?: boolean;
   chart?: QueryResult;
   url?: string;
   options: Org[];
@@ -206,6 +208,13 @@ function Dashboard({
   const { events, current } = data;
   const { spend, used, days, values, spikes, input, output, rows, models } =
     analyze(events, model, key);
+  const tokenDays = new Map<string, number>();
+  if (data.inference)
+    for (const row of rows)
+      tokenDays.set(
+        row.day,
+        (tokenDays.get(row.day) ?? 0) + row.input + row.output,
+      );
   function download() {
     const url = URL.createObjectURL(
       new Blob([csv(rows)], { type: "text/csv" }),
@@ -224,7 +233,7 @@ function Dashboard({
           <p>
             {current.title} ·{" "}
             {days.length
-              ? days[0] + " – " + days.at(-1) + " UTC"
+              ? (days.length > 1 ? days[0] + " – " : "") + days.at(-1) + " UTC"
               : "No requests yet"}
           </p>
         </div>
@@ -233,6 +242,16 @@ function Dashboard({
           Export CSV
         </button>
       </div>
+      {data.inference && (
+        <LocalInference
+          workspace={current.id}
+          reload={() => {
+            select("All");
+            pick("All");
+            reload(true);
+          }}
+        />
+      )}
       <div className="row filters">
         <Picker
           label="Model"
@@ -257,7 +276,9 @@ function Dashboard({
         <section>
           <span>Estimated cost</span>
           <strong data-testid="spend">{usd(spend)}</strong>
-          <small>{number(rows.length)} requests</small>
+          <small>
+            {number(rows.length)} {rows.length === 1 ? "request" : "requests"}
+          </small>
         </section>
         <section>
           <span>Tokens</span>
@@ -281,12 +302,29 @@ function Dashboard({
       </div>
       <div className="charts">
         <Trend
-          key={model + key}
-          title="Daily cost"
+          key={JSON.stringify([model, key, days.at(-1)])}
+          tokens={data.inference}
+          title={data.inference ? "Daily tokens" : "Daily cost"}
           labels={days.map((d) => d.slice(5))}
-          values={values}
+          values={
+            data.inference ? days.map((day) => tokenDays.get(day) ?? 0) : values
+          }
         />
-        <Breakdown title="Cost by model" rows={models} unit="$" />
+        {data.inference ? (
+          <Breakdown
+            title="Token mix"
+            rows={
+              rows.length
+                ? [
+                    { name: "Input", value: input },
+                    { name: "Output", value: output },
+                  ]
+                : []
+            }
+          />
+        ) : (
+          <Breakdown title="Cost by model" rows={models} unit="$" />
+        )}
       </div>
       {spikes.length > 0 && (
         <p className="callout">
@@ -368,7 +406,7 @@ function Dashboard({
           <tbody>
             {rows.slice(0, limit).map((e) => (
               <tr key={e.id}>
-                <td>{e.id}</td>
+                <td title={e.id}>{data.inference ? e.id.slice(0, 8) : e.id}</td>
                 <td>{e.day}</td>
                 <td>{e.model}</td>
                 <td>{e.keyLabel}</td>
@@ -384,8 +422,9 @@ function Dashboard({
         <button onClick={() => show(limit + 20)}>Show more</button>
       )}
       <p>
-        USD estimates use sample input and output rates. Provider invoices may
-        differ. The budget covers the whole workspace history.
+        {data.inference
+          ? "Local inference has no provider fee. Hardware and electricity are excluded. Export CSV for full request IDs."
+          : "USD estimates use sample input and output rates. Provider invoices may differ. The budget covers the whole workspace history."}
       </p>
     </main>
   );

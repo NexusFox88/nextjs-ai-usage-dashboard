@@ -1,3 +1,4 @@
+import { localInference } from "../../../lib/local";
 import { clerkViewer } from "../../../lib/clerk-viewer";
 import { embed, outputByModel, revoke } from "../../../lib/embed";
 import { auth, clerkClient } from "@clerk/nextjs/server";
@@ -116,6 +117,7 @@ async function handle(request: Request, withViewer: boolean) {
       }
     }
     return reply({
+      ...(localInference() ? { inference: true } : {}),
       options,
       current,
       events,

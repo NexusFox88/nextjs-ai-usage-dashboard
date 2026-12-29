@@ -32,3 +32,11 @@ CREATE INDEX IF NOT EXISTS clerk_viewer_expiry ON clerk_viewer(valid_until);
 
 -- Existing installations can keep their current grants until refresh or expiry.
 ALTER TABLE clerk_viewer ADD COLUMN IF NOT EXISTS grant_id uuid;
+
+-- One reservation per workspace and inference ID. No prompts or responses.
+CREATE TABLE IF NOT EXISTS inference_request (
+  tenant text NOT NULL REFERENCES workspace(id),
+  request_id uuid NOT NULL,
+  accepted_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant,request_id)
+);

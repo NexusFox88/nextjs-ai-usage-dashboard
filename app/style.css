@@ -337,3 +337,25 @@ th {
     height: 810px;
   }
 }
+.local-model {
+  margin: 24px 0;
+}
+.local-model input {
+  flex: 1;
+  min-width: 0;
+}
+.local-model label {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 12px;
+  font-weight: 600;
+}
+.local-model small {
+  font-weight: normal;
+}
+.local-model p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

@@ -29,26 +29,29 @@ export function Picker({
 }
 export function Trend({
   title,
+  tokens = false,
   labels,
   values,
 }: {
+  tokens?: boolean;
   title: string;
   labels: string[];
   values: number[];
 }) {
   const [index, point] = useState(values.length - 1);
+  const unit = tokens ? "" : "$";
   const max = Math.max(1, ...values);
   return (
     <Panel title={title} empty={!values.length}>
       <output className="fs-amount">
-        {amount(values[index] ?? null, "$")} <small>{labels[index]}</small>
+        {amount(values[index] ?? null, unit)} <small>{labels[index]}</small>
       </output>
       <div className="fs-trend">
         {values.map((n, i) => (
           <button
             key={labels[i]}
             type="button"
-            aria-label={labels[i] + " " + amount(n, "$")}
+            aria-label={labels[i] + " " + amount(n, unit)}
             aria-pressed={i === index}
             onClick={() => point(i)}
             onFocus={() => point(i)}
@@ -65,14 +68,14 @@ export function Trend({
           <thead>
             <tr>
               <th scope="col">Period</th>
-              <th scope="col">USD</th>
+              <th scope="col">{tokens ? "Tokens" : "USD"}</th>
             </tr>
           </thead>
           <tbody>
             {labels.map((name, i) => (
               <tr key={name}>
                 <th scope="row">{name}</th>
-                <td>{amount(values[i], "$")}</td>
+                <td>{amount(values[i], unit)}</td>
               </tr>
             ))}
           </tbody>

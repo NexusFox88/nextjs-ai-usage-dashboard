@@ -1,0 +1,198 @@
+import assert from "node:assert/strict";
+import { randomUUID, randomBytes } from "node:crypto";
+import { execFileSync, spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { setTimeout as pause } from "node:timers/promises";
+import { chromium } from "playwright";
+import pg from "pg";
+
+const base = new URL(process.env.DATABASE_URL);
+assert.ok(["127.0.0.1", "localhost"].includes(base.hostname));
+const live = process.argv.includes("--model");
+const name = "usage_check_" + randomBytes(8).toString("hex");
+const admin = new pg.Client({ connectionString: base.href });
+await admin.connect();
+await admin.query("create database " + name);
+base.pathname = "/" + name;
+const sql = new pg.Client({ connectionString: base.href });
+let child,
+  browser,
+  fixture,
+  calls = 0;
+try {
+  await sql.connect();
+  const port = Number(process.env.PORT || 3296);
+  const origin = "http://127.0.0.1:" + port;
+  const env = {
+    ...process.env,
+    AUTH_PROVIDER: "better-auth",
+    BETTER_AUTH_URL: origin,
+    APP_ORIGIN: origin,
+    SEED_DEMO: "1",
+    LOCAL_INFERENCE: "1",
+    NEXT_TELEMETRY_DISABLED: "1",
+    BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
+    DEMO_PASSWORD: randomBytes(20).toString("hex"),
+    DATABASE_URL: base.href,
+  };
+  delete env.BI_BOARD;
+  delete env.BI_URL;
+  delete env.BI_ISSUER;
+  if (!live) {
+    fixture = createServer(async (req, res) => {
+      calls++;
+      let text = "";
+      for await (const chunk of req) text += chunk;
+      assert.equal(JSON.parse(text).stream_options.include_usage, true);
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      const send = (data) =>
+        res.write(
+          "data: " +
+            JSON.stringify({
+              id: "example",
+              created: 1,
+              model: "qwen3:4b-instruct",
+              ...data,
+            }) +
+            "\n\n",
+        );
+      send({
+        choices: [
+          { index: 0, delta: { content: "Tokyo" }, finish_reason: null },
+        ],
+      });
+      send({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] });
+      if (calls === 1)
+        send({
+          choices: [],
+          usage: { prompt_tokens: 18, completion_tokens: 9, total_tokens: 27 },
+        });
+      res.end("data: [DONE]\n\n");
+    });
+    fixture.listen(0, "127.0.0.1");
+    await once(fixture, "listening");
+    env.OLLAMA_PORT = String(fixture.address().port);
+  }
+  execFileSync("npm", ["run", "setup"], { env });
+  child = spawn(
+    process.execPath,
+    [
+      "node_modules/next/dist/bin/next",
+      "start",
+      "-H",
+      "127.0.0.1",
+      "-p",
+      String(port),
+    ],
+    { env, stdio: "inherit" },
+  );
+  for (let n = 0; n < 100; ++n) {
+    if (child.exitCode !== null) throw Error("App failed to start");
+    try {
+      if ((await fetch(origin + "/api/report")).status === 401) break;
+    } catch {}
+    await pause(150);
+  }
+  browser = await chromium.launch();
+  const page = await browser.newPage({
+    viewport: { width: 1380, height: 950 },
+  });
+  const api = (data, site = origin) =>
+    page.request.post(origin + "/api/inference", {
+      headers: { Origin: site },
+      data,
+    });
+  const request = { workspace: "studio", id: randomUUID(), prompt: "test" };
+  assert.equal((await api(request)).status(), 401);
+  await page.goto(origin);
+  await page.getByLabel("Email").fill("viewer@example.invalid");
+  await page.getByLabel("Password").fill(env.DEMO_PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const workspace = page.getByLabel("Workspace", { exact: true });
+  await workspace.waitFor();
+  assert.equal(await workspace.inputValue(), "studio");
+  assert.equal((await api(request, "https://example.invalid")).status(), 403);
+  assert.equal(
+    (await api({ ...request, workspace: "unassigned" })).status(),
+    403,
+  );
+  const finished = page.waitForResponse(
+    (r) => r.url() === origin + "/api/inference",
+    { timeout: 100000 },
+  );
+  await page.getByRole("button", { name: "Run model" }).click();
+  const res = await finished;
+  assert.equal(res.status(), 200);
+  const id = (await res.json()).id;
+  const ledger = await sql.query("select * from usage_event");
+  assert.equal(ledger.rows.length, 1);
+  const row = ledger.rows[0];
+  assert.equal(row.tenant, "studio");
+  assert.equal(row.request_id, id);
+  assert.ok(row.input > 0 && row.output > 0);
+  await page
+    .getByText(row.input + " in · " + row.output + " out", { exact: true })
+    .waitFor();
+  assert.equal((await api({ ...request, id })).status(), 409);
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Export CSV", exact: true }).click(),
+  ]);
+  let raw = "";
+  for await (const bytes of await download.createReadStream()) raw += bytes;
+  assert.ok(
+    raw.includes(id) &&
+      raw.includes('"' + row.input + '","' + row.output + '"'),
+  );
+  for (const width of [1380, 390]) {
+    await page.setViewportSize({ width, height: 950 });
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    if (live && process.env.LOCAL_CAPTURE_DIR)
+      await page.screenshot({
+        path: process.env.LOCAL_CAPTURE_DIR + "/next-" + width + ".png",
+        fullPage: true,
+      });
+  }
+  await workspace.selectOption("paper");
+  await page.getByText(/Paper Supply · No requests yet/).waitFor();
+  assert.equal(
+    await page.getByText(row.input + " in · " + row.output + " out").count(),
+    0,
+  );
+  if (!live) {
+    assert.equal(calls, 1);
+    const concurrent = await Promise.all([api(request), api(request)]);
+    assert.deepEqual(concurrent.map((r) => r.status()).sort(), [409, 502]);
+    assert.equal(calls, 2);
+  }
+  await sql.query("delete from membership where tenant='studio'");
+  assert.equal((await api({ ...request, id: randomUUID() })).status(), 403);
+  assert.equal(
+    (await page.request.get(origin + "/api/report?workspace=studio")).status(),
+    403,
+  );
+  assert.equal((await sql.query("select * from usage_event")).rows.length, 1);
+  console.log(
+    live ? "Ollama" : "HTTP fixture",
+    row.model,
+    row.input,
+    row.output,
+    "PASS login, final usage, CSV, replay, cross-tenant access and removal",
+  );
+} finally {
+  await browser?.close();
+  if (child && child.exitCode === null) {
+    const done = once(child, "exit");
+    child.kill("SIGTERM");
+    await done;
+  }
+  fixture?.close();
+  await sql.end();
+  await admin.query("drop database " + name + " with (force)");
+  await admin.end();
+}

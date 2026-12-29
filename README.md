@@ -6,6 +6,29 @@ Which model caused Tuesday’s spike? Which customer owns the requests? Embed a 
 
 ![Daily spend with a June 11 spike and a breakdown by model](media/usage.png)
 
+## Local inference
+
+Track **Vercel AI SDK usage in Next.js and PostgreSQL** with a real model. This mode starts two empty workspaces. It uses the existing Better Auth session, the [FlashBoard usage adapter](https://www.npmjs.com/package/@flash_board/usage), and the same ledger as the embedded dashboard. You need Node 24, Docker Compose and Ollama running locally with `qwen3:4b-instruct` installed.
+
+```sh
+npm ci
+npm run demo -- --model
+```
+
+Choose a temporary password at the prompt. Open [localhost](http://127.0.0.1:3200), sign in as `viewer@example.invalid`, and click **Run model**. Compare the input and output counts with the CSV. Switch to Paper Supply. The request stays in Studio North. Ctrl+C removes the disposable volume. Local model use has no provider charge. Compute costs are excluded.
+
+The [Next.js route](app/api/inference/route.ts) checks the origin, session and membership, then reserves the request UUID per workspace before inference. A repeated ID returns 409. The server consumes the stream, writes one final `totalUsage` and checks membership again before returning the answer. Missing counts never become zero. A failed or interrupted request can leave a reservation without a ledger row. Reconcile that ID before sending another request. PostgreSQL stores IDs and counts, without prompts or model responses. Keep this opt-in endpoint on loopback. It is disabled for Clerk and normal deployments.
+
+For an automated browser check without Docker, set `DATABASE_URL` to a disposable local PostgreSQL server with database creation permission. With Ollama running, run:
+
+```sh
+npx playwright install chromium
+npm run build
+node test/inference.mjs --model
+```
+
+The test creates and removes a separate database. Omit `--model` for the deterministic streaming fixture and a concurrent duplicate test. For a standalone app without Next.js, try [Relay](https://github.com/NexusFox88/relay-ai-usage-dashboard).
+
 ## Try the dashboard on GitHub
 
 Use a fresh copy of this template to see the dashboard and test a customer switch without installing Docker on your laptop. GitHub Actions runs the same checks as the local demo. No external database, model credentials or repository secrets are required.

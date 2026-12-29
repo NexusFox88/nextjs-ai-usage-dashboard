@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -eu
 umask 077
+unset LOCAL_INFERENCE
+if [[ "${1:-}" == "--model" ]];then export LOCAL_INFERENCE=1;fi
 if [[ "${1:-}" != "--verify" ]]; then
   read -r -s -p "Choose a local demo password (14–72 characters): " DEMO_PASSWORD
   printf '\n'
@@ -37,6 +39,7 @@ USAGE_READER_URL="postgresql://report_reader:$reader@usage-db:5432/postgres" nod
  unset ADMIN_TOKEN TOKEN_SECRET CONNECTION_KEY DB_PASSWORD reader
  if [[ "${1:-}" = "--verify" ]]; then npm test; fi
  npm run build
+ if [[ "${1:-}" == "--verify" ]];then PORT=3296 node test/inference.mjs;fi
 )
 # Only the short-lived issuer is required by the app.
 export BI_BOARD="$(sed -n 's/^BI_BOARD=//p' "$dir/host.env")"

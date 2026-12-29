@@ -1,3 +1,4 @@
+import { normalizeUsage } from "@flash_board/usage";
 import type { Pool } from "pg";
 import type { LanguageModelUsage } from "ai";
 
@@ -10,6 +11,7 @@ export type Event = {
   output: number;
 };
 export const rates: Record<string, { input: number; output: number }> = {
+  "qwen3:4b-instruct": { input: 0, output: 0 },
   Swift: { input: 1, output: 4 },
   Atlas: { input: 5, output: 15 },
   Forge: { input: 3, output: 12 },
@@ -50,14 +52,7 @@ export function recordStep(
   step: Omit<Event, "input" | "output">,
   usage: LanguageModelUsage,
 ) {
-  const { inputTokens, outputTokens } = usage;
-  if (inputTokens == null || outputTokens == null)
-    throw Error("Missing provider counts");
-  return record(db, tenant, {
-    ...step,
-    input: inputTokens,
-    output: outputTokens,
-  });
+  return record(db, tenant, { ...step, ...normalizeUsage("ai-sdk", usage) });
 }
 export async function report(db: Pool, tenant: string) {
   const result = await db.query<Event>(
