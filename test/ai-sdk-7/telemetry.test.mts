@@ -1,11 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { createUsageTracker } from "@flash_board/usage";
-import { generateText, isStepCount, jsonSchema, streamText, tool } from "ai-v7";
-import { MockLanguageModelV4, simulateReadableStream } from "ai-v7/test";
-import { db } from "../lib/db.ts";
-import { usageTelemetry } from "../lib/usage-telemetry.mjs";
+import { createUsageTracker, usageTelemetry } from "@flash_board/ai-sdk";
+import { generateText, isStepCount, jsonSchema, streamText, tool } from "ai";
+import { MockLanguageModelV4, simulateReadableStream } from "ai/test";
+import pg from "pg";
 
 function counts(input: number | undefined, output: number) {
   return {
@@ -21,7 +20,7 @@ test("AI SDK 7 records each tool step once and flags incomplete streams", async 
       new URL(process.env.DATABASE_URL!).hostname,
     ),
   );
-  const storage = db();
+  const storage = new pg.Pool({ connectionString: process.env.DATABASE_URL });
   const tracker = createUsageTracker({ storage });
   await tracker.init();
   const a = randomUUID(),

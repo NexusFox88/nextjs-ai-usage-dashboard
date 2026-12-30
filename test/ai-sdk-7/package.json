@@ -1,0 +1,13 @@
+{
+  "name": "usage-telemetry-consumer",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --experimental-strip-types --test telemetry.test.mts"
+  },
+  "dependencies": {
+    "@flash_board/ai-sdk": "0.1.0",
+    "ai": "7.1.23",
+    "pg": "8.23.1"
+  }
+}

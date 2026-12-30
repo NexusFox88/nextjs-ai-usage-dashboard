@@ -37,7 +37,11 @@ curl -fsS --retry 15 --retry-delay 1 --retry-connrefused "$BI_URL/api/health" >/
 USAGE_READER_URL="postgresql://report_reader:$reader@usage-db:5432/postgres" node --experimental-strip-types scripts/provision.ts "$dir/host.env"
 (
  unset ADMIN_TOKEN TOKEN_SECRET CONNECTION_KEY DB_PASSWORD reader
- if [[ "${1:-}" = "--verify" ]]; then npm test; fi
+ if [[ "${1:-}" = "--verify" ]]; then
+   npm test
+   npm ci --prefix test/ai-sdk-7 --ignore-scripts --no-fund --no-audit
+   npm test --prefix test/ai-sdk-7
+ fi
  npm run build
  if [[ "${1:-}" == "--verify" ]];then PORT=3296 node test/inference.mjs;fi
 )

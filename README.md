@@ -8,12 +8,15 @@ Which model caused Tuesday’s spike? Which customer owns the requests? Embed a 
 
 ## Vercel AI SDK usage tracking with PostgreSQL
 
-Already using AI SDK 7? Copy [usage-telemetry.mjs](lib/usage-telemetry.mjs) into your server and install `@flash_board/usage@0.1.0` and `pg`. A tool call followed by an answer makes two model steps. This adapter records each completed step once, with its model and token counts. It sends no prompt, output or tool arguments to the tracker.
+Use the [FlashBoard telemetry package](https://www.npmjs.com/package/@flash_board/ai-sdk) on your server. A tool call followed by an answer makes two model steps. Each completed step is counted once without saving prompts, responses or tool arguments.
+
+```sh
+npm install @flash_board/ai-sdk ai@^7.1.23 pg
+```
 
 ```js
 import { streamText } from "ai";
-import { createUsageTracker } from "@flash_board/usage";
-import { usageTelemetry } from "./usage-telemetry.mjs";
+import { createUsageTracker, usageTelemetry } from "@flash_board/ai-sdk";
 
 const tracker = createUsageTracker({ storage: pool }); // Your PostgreSQL pool
 await tracker.init(); // Create flashboard_usage once during setup
@@ -30,7 +33,7 @@ export function run({ model, prompt, workspaceId, requestId, onUnrecorded }) {
 - Read `await tracker.rows(workspaceId)` for the authorized workspace. A duplicate delivery of step zero has the same `UUID:0` key. Do not add the generation total on top of the steps.
 - Implement `onUnrecorded` to persist the workspace, step key and reason for reconciliation. An incomplete step has no confirmed count. A write can fail after committing. Check the saved row before retrying. A process exit before the callback requires a separate request reservation.
 
-This standalone tracker stores counts in `flashboard_usage`. The demo below uses AI SDK 6 and a separate priced ledger. Run `npm run verify` in this repository to test both versions against PostgreSQL, including a [two-step tool call and a stream missing input usage](test/telemetry.test.ts).
+This standalone tracker stores counts in `flashboard_usage`. The demo below uses AI SDK 6 and a separate priced ledger. Run `npm run verify` in this repository to test both versions against PostgreSQL, including a [two-step tool call and a stream missing input usage](test/ai-sdk-7/telemetry.test.mts).
 
 ## Local inference
 
