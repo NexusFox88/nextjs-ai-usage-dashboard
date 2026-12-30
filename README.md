@@ -6,6 +6,32 @@ Which model caused Tuesday’s spike? Which customer owns the requests? Embed a 
 
 ![Daily spend with a June 11 spike and a breakdown by model](media/usage.png)
 
+## Vercel AI SDK usage tracking with PostgreSQL
+
+Already using AI SDK 7? Copy [usage-telemetry.mjs](lib/usage-telemetry.mjs) into your server and install `@flash_board/usage@0.1.0` and `pg`. A tool call followed by an answer makes two model steps. This adapter records each completed step once, with its model and token counts. It sends no prompt, output or tool arguments to the tracker.
+
+```js
+import { streamText } from "ai";
+import { createUsageTracker } from "@flash_board/usage";
+import { usageTelemetry } from "./usage-telemetry.mjs";
+
+const tracker = createUsageTracker({ storage: pool }); // Your PostgreSQL pool
+await tracker.init(); // Create flashboard_usage once during setup
+
+export function run({ model, prompt, workspaceId, requestId, onUnrecorded }) {
+  return streamText({
+    model, prompt,
+    telemetry: usageTelemetry({ tracker, workspaceId, requestId, onUnrecorded }),
+  });
+}
+```
+
+- Authorize the workspace on the server. Assign one stable UUID per generation and consume the stream. Per-call integrations replace the global list. Include existing integrations explicitly if needed.
+- Read `await tracker.rows(workspaceId)` for the authorized workspace. A duplicate delivery of step zero has the same `UUID:0` key. Do not add the generation total on top of the steps.
+- Implement `onUnrecorded` to persist the workspace, step key and reason for reconciliation. An incomplete step has no confirmed count. A write can fail after committing. Check the saved row before retrying. A process exit before the callback requires a separate request reservation.
+
+This standalone tracker stores counts in `flashboard_usage`. The demo below uses AI SDK 6 and a separate priced ledger. Run `npm run verify` in this repository to test both versions against PostgreSQL, including a [two-step tool call and a stream missing input usage](test/telemetry.test.ts).
+
 ## Local inference
 
 Track **Vercel AI SDK usage in Next.js and PostgreSQL** with a real model. This mode starts two empty workspaces. It uses the existing Better Auth session, the [FlashBoard usage adapter](https://www.npmjs.com/package/@flash_board/usage), and the same ledger as the embedded dashboard. You need Node 24, Docker Compose and Ollama running locally with `qwen3:4b-instruct` installed.
