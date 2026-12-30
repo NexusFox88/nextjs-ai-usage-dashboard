@@ -29,6 +29,25 @@ node test/inference.mjs --model
 
 The test creates and removes a separate database. Omit `--model` for the deterministic streaming fixture and a concurrent duplicate test. For a standalone app without Next.js, try [Relay](https://github.com/NexusFox88/relay-ai-usage-dashboard).
 
+### Did a failed request consume tokens?
+
+A 502 can arrive after PostgreSQL commits usage. Before retrying, use an operator account with read access to the two tables. Set `DATABASE_URL` on the server, then run this with the original workspace and UUID.
+
+```sh
+node scripts/request-usage.mjs studio "$REQUEST_ID"
+```
+
+| Result | What to do |
+| --- | --- |
+| `recorded` | Reuse the saved counts. A final permission check can fail after recording. |
+| `pending` | The reservation is less than five minutes old. Check again later. |
+| `unknown` | The grace period elapsed without counts. Keep the reservation and investigate. |
+| `absent` | Check the workspace and UUID before drawing a conclusion. |
+
+Five minutes is a local grace period. An absent row never establishes zero cost. If only an aggregate is available, keep unexplained usage unallocated by provider account, model and billing window. A request accepted before UTC midnight can finish the next day.
+
+The [browser test](test/inference.mjs) exercises both 502 outcomes against disposable PostgreSQL and a simulated stream. Run it without `--model` to inject the failures. [Discussion of the two failure modes](https://github.com/vercel/next.js/discussions/103994#discussioncomment-20869840).
+
 ## Try the dashboard on GitHub
 
 Use a fresh copy of this template to see the dashboard and test a customer switch without installing Docker on your laptop. GitHub Actions runs the same checks as the local demo. No external database, model credentials or repository secrets are required.

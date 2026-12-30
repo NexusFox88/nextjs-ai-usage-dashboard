@@ -39,6 +39,7 @@ try {
   delete env.BI_BOARD;
   delete env.BI_URL;
   delete env.BI_ISSUER;
+  let mode = "normal";
   if (!live) {
     fixture = createServer(async (req, res) => {
       calls++;
@@ -63,7 +64,11 @@ try {
         ],
       });
       send({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] });
-      if (calls === 1)
+      // Authorization has succeeded. Only the final membership lookup
+      // should fail. This database is created and dropped by the test.
+      if (mode === "membership-outage")
+        await sql.query("alter table membership rename to membership_offline");
+      if (mode !== "missing")
         send({
           choices: [],
           usage: { prompt_tokens: 18, completion_tokens: 9, total_tokens: 27 },
@@ -166,9 +171,47 @@ try {
   );
   if (!live) {
     assert.equal(calls, 1);
+    const lookup = (id, workspace = "studio") =>
+      JSON.parse(
+        execFileSync(
+          process.execPath,
+          ["scripts/request-usage.mjs", workspace, id],
+          { env, encoding: "utf8" },
+        ),
+      );
+    assert.equal(lookup(id).status, "recorded");
+    assert.equal(lookup(id, "paper").status, "absent");
+    mode = "missing";
     const concurrent = await Promise.all([api(request), api(request)]);
     assert.deepEqual(concurrent.map((r) => r.status()).sort(), [409, 502]);
     assert.equal(calls, 2);
+    assert.equal(lookup(request.id).status, "pending");
+    await sql.query(
+      "update inference_request set accepted_at=now()-interval '6 minutes' where tenant=$1 and request_id=$2",
+      [request.workspace, request.id],
+    );
+    assert.equal(lookup(request.id).status, "unknown");
+    assert.equal(lookup(request.id).input, null);
+
+    mode = "membership-outage";
+    const postCommit = { ...request, id: randomUUID() };
+    const failed = await api(postCommit);
+    await sql.query("alter table membership_offline rename to membership");
+    assert.equal(failed.status(), 502);
+    assert.deepEqual(await failed.json(), {});
+    assert.equal((await api(postCommit)).status(), 409);
+    assert.equal(calls, 3);
+    const saved = lookup(postCommit.id.toUpperCase());
+    assert.equal(saved.status, "recorded");
+    assert.deepEqual([saved.input, saved.output], [18, 9]);
+    const unresolved = await sql.query(
+      `select r.request_id from inference_request r
+       where r.tenant=$1 and not exists
+         (select 1 from usage_event u where u.tenant=r.tenant
+          and u.request_id=r.request_id::text)`,
+      [request.workspace],
+    );
+    assert.deepEqual(unresolved.rows, [{ request_id: request.id }]);
   }
   await sql.query("delete from membership where tenant='studio'");
   assert.equal((await api({ ...request, id: randomUUID() })).status(), 403);
@@ -176,7 +219,10 @@ try {
     (await page.request.get(origin + "/api/report?workspace=studio")).status(),
     403,
   );
-  assert.equal((await sql.query("select * from usage_event")).rows.length, 1);
+  assert.equal(
+    (await sql.query("select * from usage_event")).rows.length,
+    live ? 1 : 2,
+  );
   console.log(
     live ? "Ollama" : "HTTP fixture",
     row.model,
