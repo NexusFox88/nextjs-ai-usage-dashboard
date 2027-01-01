@@ -46,7 +46,7 @@ npm run demo -- --model
 
 Choose a temporary password at the prompt. Open [localhost](http://127.0.0.1:3200), sign in as `viewer@example.invalid`, and click **Run model**. Compare the input and output counts with the CSV. Switch to Paper Supply. The request stays in Studio North. Ctrl+C removes the disposable volume. Local model use has no provider charge. Compute costs are excluded.
 
-The [Next.js route](app/api/inference/route.ts) checks the origin, session and membership, then reserves the request UUID per workspace before inference. A repeated ID returns 409. The server consumes the stream, writes one final `totalUsage` and checks membership again before returning the answer. Missing counts never become zero. A failed or interrupted request can leave a reservation without a ledger row. Reconcile that ID before sending another request. PostgreSQL stores IDs and counts, without prompts or model responses. Keep this opt-in endpoint on loopback. It is disabled for Clerk and normal deployments.
+The [Next.js route](app/api/inference/route.ts) checks the origin, session and membership, then reserves the request UUID per workspace before inference. An active or previously dispatched ID returns 409. The server consumes the stream, writes one final `totalUsage` and checks membership again before returning the answer. Missing counts never become zero. A failed or interrupted request can leave a reservation without a ledger row. Reconcile that ID before sending another request. PostgreSQL stores IDs and counts, without prompts or model responses. Keep this opt-in endpoint on loopback. It is disabled for Clerk and normal deployments.
 
 For an automated browser check without Docker, set `DATABASE_URL` to a disposable local PostgreSQL server with database creation permission. With Ollama running, run:
 
@@ -69,13 +69,19 @@ node scripts/request-usage.mjs studio "$REQUEST_ID"
 | Result | What to do |
 | --- | --- |
 | `recorded` | Reuse the saved counts. A final permission check can fail after recording. |
-| `pending` | The reservation is less than five minutes old. Check again later. |
+| `reserved` | Dispatch has not been marked yet. The original worker may still start. Wait. |
+| `expired` | The five-minute reservation expired before dispatch. Retry manually with the same workspace, UUID and route. |
+| `pending` | The dispatch marker (or a legacy reservation) is less than five minutes old. Check again later. |
 | `unknown` | The grace period elapsed without counts. Keep the reservation and investigate. |
 | `absent` | Check the workspace and UUID before drawing a conclusion. |
 
-Five minutes is a local grace period. An absent row never establishes zero cost. If only an aggregate is available, keep unexplained usage unallocated by provider account, model and billing window. A request accepted before UTC midnight can finish the next day.
+For an existing install, stop old writers, run `npm run setup` against the application database with demo seeding disabled, then restart. Existing rows keep their original IDs and remain protected against retries. A missing dispatch timestamp on a legacy row cannot prove a call never started.
 
-The [browser test](test/inference.mjs) exercises both 502 outcomes against disposable PostgreSQL and a simulated stream. Run it without `--model` to inject the failures. [Discussion of the two failure modes](https://github.com/vercel/next.js/discussions/103994#discussioncomment-20869840).
+The [reservation](lib/reservations.ts) saves the provider, model, key label and output token cap before dispatch. The label is a routing alias. Never store the API key. The attempt ID prevents an old worker from dispatching after a retry. A committed dispatch marker means the provider **may** have received the request, even if the process crashed before sending it. Keep that ID reserved through reconciliation and the replay window. This example never deletes it.
+
+Five minutes is a local grace period. An absent row never establishes zero cost. If only an aggregate is available, keep unexplained usage unallocated by provider account, model and billing window. A request accepted before UTC midnight can finish the next day. The output cap bounds possible output tokens only. It cannot recover input tokens or establish an invoice amount. If each tenant needs a separate bill, use separate provider projects or credentials with independent usage reports. A shared account total cannot reliably assign an unknown request to a customer.
+
+The [browser test](test/inference.mjs) exercises failures before dispatch, after dispatch and after saving usage against disposable PostgreSQL and a simulated stream. Run it without `--model` to inject the failures. [Discussion of the two failure modes](https://github.com/vercel/next.js/discussions/103994#discussioncomment-20869840).
 
 ## Try the dashboard on GitHub
 

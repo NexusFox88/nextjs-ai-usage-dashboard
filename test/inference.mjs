@@ -6,6 +6,7 @@ import { once } from "node:events";
 import { setTimeout as pause } from "node:timers/promises";
 import { chromium } from "playwright";
 import pg from "pg";
+import { readFile } from "node:fs/promises";
 
 const base = new URL(process.env.DATABASE_URL);
 assert.ok(["127.0.0.1", "localhost"].includes(base.hostname));
@@ -80,6 +81,23 @@ try {
     env.OLLAMA_PORT = String(fixture.address().port);
   }
   execFileSync("npm", ["run", "setup"], { env });
+  const legacy = randomUUID();
+  if (!live) {
+    // Simulate the previous three-column schema, then migrate it twice.
+    await sql.query(`alter table inference_request drop column attempt_id,
+      drop column dispatched_at, drop column provider, drop column key_label,
+      drop column model, drop column output_cap`);
+    await sql.query(
+      "insert into inference_request values ('studio',$1,now()-interval '1 day')",
+      [legacy],
+    );
+    const schema = await readFile(
+      new URL("../scripts/schema.sql", import.meta.url),
+      "utf8",
+    );
+    await sql.query(schema);
+    await sql.query(schema);
+  }
   child = spawn(
     process.execPath,
     [
@@ -185,9 +203,15 @@ try {
     const concurrent = await Promise.all([api(request), api(request)]);
     assert.deepEqual(concurrent.map((r) => r.status()).sort(), [409, 502]);
     assert.equal(calls, 2);
-    assert.equal(lookup(request.id).status, "pending");
+    const pending = lookup(request.id);
+    assert.equal(pending.status, "pending");
+    assert.ok(pending.dispatched_at);
+    assert.deepEqual(
+      [pending.provider, pending.model, pending.key_label, pending.output_cap],
+      ["ollama", "qwen3:4b-instruct", "local", 96],
+    );
     await sql.query(
-      "update inference_request set accepted_at=now()-interval '6 minutes' where tenant=$1 and request_id=$2",
+      "update inference_request set accepted_at=now()-interval '6 minutes', dispatched_at=now()-interval '6 minutes' where tenant=$1 and request_id=$2",
       [request.workspace, request.id],
     );
     assert.equal(lookup(request.id).status, "unknown");
@@ -211,7 +235,61 @@ try {
           and u.request_id=r.request_id::text)`,
       [request.workspace],
     );
-    assert.deepEqual(unresolved.rows, [{ request_id: request.id }]);
+    assert.deepEqual(
+      unresolved.rows.map((r) => r.request_id).sort(),
+      [legacy, request.id].sort(),
+    );
+    // Interrupt dispatch after reserve commits but before any HTTP call.
+    const interrupted = { ...request, id: randomUUID() };
+    await sql.query(`
+      create function block_dispatch() returns trigger language plpgsql as $$
+        begin raise exception 'injected failure'; end $$;
+      create trigger stop_dispatch before update of dispatched_at on inference_request
+        for each row execute function block_dispatch()`);
+    assert.equal((await api(interrupted)).status(), 502);
+    await sql.query("drop trigger stop_dispatch on inference_request");
+    const first = (
+      await sql.query(
+        "select * from inference_request where tenant='studio' and request_id=$1",
+        [interrupted.id],
+      )
+    ).rows[0];
+    assert.equal(first.dispatched_at, null);
+    assert.equal(lookup(interrupted.id).status, "reserved");
+    assert.equal((await api(interrupted)).status(), 409);
+    assert.equal(calls, 3);
+    await sql.query(
+      "update inference_request set accepted_at=now()-interval '6 minutes' where tenant='studio' and request_id=$1",
+      [interrupted.id],
+    );
+    assert.equal(lookup(interrupted.id).status, "expired");
+    mode = "normal";
+    const recovered = await Promise.all([api(interrupted), api(interrupted)]);
+    assert.deepEqual(recovered.map((r) => r.status()).sort(), [200, 409]);
+    assert.equal(calls, 4);
+    assert.equal(lookup(interrupted.id).status, "recorded");
+
+    // The same UUID in another workspace must never settle the missing usage.
+    const other = {
+      ...request,
+      workspace: "paper",
+      id: request.id.toUpperCase(),
+    };
+    assert.equal((await api(other)).status(), 200);
+    assert.equal(lookup(request.id, "paper").status, "recorded");
+    assert.equal(lookup(request.id).status, "unknown");
+    assert.equal(lookup(request.id).input, null);
+    assert.equal((await api(request)).status(), 409);
+    assert.equal((await api(other)).status(), 409);
+    assert.equal(calls, 5);
+
+    assert.equal(lookup(legacy).status, "unknown");
+    assert.equal(lookup(legacy).provider, null);
+    assert.equal((await api({ ...request, id: legacy })).status(), 409);
+    assert.equal(calls, 5);
+    console.log(
+      "PASS pre-dispatch recovery, concurrent replay, unknown usage, tenant isolation and legacy migration",
+    );
   }
   await sql.query("delete from membership where tenant='studio'");
   assert.equal((await api({ ...request, id: randomUUID() })).status(), 403);
@@ -221,7 +299,7 @@ try {
   );
   assert.equal(
     (await sql.query("select * from usage_event")).rows.length,
-    live ? 1 : 2,
+    live ? 1 : 4,
   );
   console.log(
     live ? "Ollama" : "HTTP fixture",

@@ -40,3 +40,12 @@ CREATE TABLE IF NOT EXISTS inference_request (
   accepted_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant,request_id)
 );
+
+-- Existing rows have no proof of dispatch. Leave their attempt IDs null forever.
+ALTER TABLE inference_request
+  ADD COLUMN IF NOT EXISTS attempt_id uuid,
+  ADD COLUMN IF NOT EXISTS provider text,
+  ADD COLUMN IF NOT EXISTS model text,
+  ADD COLUMN IF NOT EXISTS key_label text,
+  ADD COLUMN IF NOT EXISTS output_cap integer CHECK (output_cap > 0),
+  ADD COLUMN IF NOT EXISTS dispatched_at timestamptz;

@@ -2,6 +2,7 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { streamText } from "ai";
 import { db, login } from "../../../lib/db";
 import { localInference } from "../../../lib/local";
+import { reserve, markDispatched } from "../../../lib/reservations";
 import { recordStep } from "../../../lib/ledger";
 
 function reply(status: number, body: unknown = {}) {
@@ -21,7 +22,7 @@ export async function POST(req: Request) {
     !data.prompt.trim() ||
     data.prompt.length > 600 ||
     typeof data.id !== "string" ||
-    !/^([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/.test(
+    !/^([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.test(
       data.id,
     )
   )
@@ -41,23 +42,28 @@ export async function POST(req: Request) {
   if (!(await member())) return reply(403);
   const port = Number(process.env.OLLAMA_PORT || 11434);
   if (!Number.isInteger(port) || port < 1 || port > 65535) return reply(503);
-  const model = "qwen3:4b-instruct";
+  const id = data.id.toLowerCase();
+  const route = {
+    provider: "ollama",
+    model: "qwen3:4b-instruct",
+    keyLabel: "local",
+    outputCap: 96,
+  };
   const provider = createOpenAICompatible({
-    name: "ollama",
+    name: route.provider,
     includeUsage: true,
     baseURL: "http://127.0.0.1:" + port + "/v1",
   });
-  // An ambiguous completion stays reserved. Never automatically repeat a model call.
-  const reserved = await pool.query(
-    "insert into inference_request(tenant, request_id) values($1,$2) on conflict do nothing returning accepted_at",
-    [tenant, data.id],
-  );
-  if (!reserved.rowCount) return reply(409);
   try {
+    const attempt = await reserve(pool, tenant, id, route);
+    if (!attempt) return reply(409);
+    if (req.signal.aborted) return reply(408);
+    const accepted = await markDispatched(pool, tenant, id, attempt);
+    if (!accepted) return reply(409);
     const result = streamText({
-      model: provider.chatModel(model),
+      model: provider.chatModel(route.model),
       prompt: data.prompt,
-      maxOutputTokens: 96,
+      maxOutputTokens: route.outputCap,
       maxRetries: 0,
       abortSignal: AbortSignal.any([req.signal, AbortSignal.timeout(90000)]),
     });
@@ -73,10 +79,10 @@ export async function POST(req: Request) {
           pool,
           tenant,
           {
-            id: data.id,
-            day: reserved.rows[0].accepted_at.toISOString().slice(0, 10),
-            model,
-            keyLabel: "local",
+            id,
+            day: accepted.toISOString().slice(0, 10),
+            model: route.model,
+            keyLabel: route.keyLabel,
           },
           part.totalUsage,
         );
@@ -85,7 +91,7 @@ export async function POST(req: Request) {
           !(await member())
         )
           return reply(403);
-        return reply(200, { answer, id: data.id });
+        return reply(200, { answer, id });
       }
     }
   } catch {
